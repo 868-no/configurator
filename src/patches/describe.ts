@@ -1,6 +1,6 @@
 import { Channel, Config } from '@meshtastic/protobufs'
 import type { NodeSnapshot } from '../mesh/readNode'
-import type { Settings } from './patches'
+import { precisions, type Settings } from './patches'
 
 // Turns settings into the lines shown to the user, and compares them with what
 // a node has now. The summary, the check before writing and the check after
@@ -15,6 +15,12 @@ const every = (what: string) => (secs: number) => `${what} every ${duration(secs
 const onOff = (what: string) => (on: boolean) => `${what} ${on ? 'on' : 'off'}`
 const title = (name: string | undefined) =>
   (name ?? 'unknown').toLowerCase().replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())
+
+/** A position precision in bits as a distance, where it is one of the steps on offer. */
+const within = (bits: number) => {
+  const step = precisions.find((p) => p.bits === bits)
+  return step ? `to within about ${step.label}` : `with ${bits} bits of precision`
+}
 
 const roleNotes: Partial<Record<Config.Config_DeviceConfig_Role, string>> = {
   [Config.Config_DeviceConfig_Role.CLIENT]: 'relays when no other node has',
@@ -71,18 +77,26 @@ const labels: Labels = {
     username: (v) => `Login ${v}`,
     password: () => 'Password: the public Meshtastic default',
     root: (v) => `Topic ${v}`,
+    mapReportingEnabled: onOff('Reports to the map'),
+  },
+  mapReport: {
+    publishIntervalSecs: every('Reported to the map'),
+    positionPrecision: (v) => `Position on the map ${within(v)}`,
+    shouldReportLocation: (v) => (v ? 'Agrees to its position being shown on the map' : 'Does not agree to its position being shown on the map'),
   },
   primaryChannel: {
     name: (v) => (v ? `Primary channel named ${v}` : 'Primary channel named after the modem preset'),
     psk: () => 'Primary channel uses the default key',
     uplinkEnabled: onOff('Primary channel: mesh traffic passed on to the server'),
     downlinkEnabled: onOff('Primary channel: traffic from the server sent out on the mesh'),
+    positionPrecision: (v) => (v ? `Position shared on the primary channel, ${within(v)}` : 'Position not shared on the primary channel'),
   },
   secondaryChannels: {
     names: (v) => `Secondary channels replaced by ${v.join(', ')}`,
     psk: () => 'Secondary channels use the default key',
     uplinkEnabled: onOff('Secondary channels: mesh traffic passed on to the server'),
     downlinkEnabled: onOff('Secondary channels: traffic from the server sent out on the mesh'),
+    positionPrecision: (v) => (v ? `Position shared on the secondary channels, ${within(v)}` : 'Position not shared on the secondary channels'),
   },
 }
 
@@ -122,18 +136,22 @@ function current(snapshot: NodeSnapshot): { [S in keyof Settings]?: Fields } {
   // A setting that applies to each secondary channel is met only when all of them have it.
   const shared = <T>(read: (s: Channel.ChannelSettings) => T) =>
     secondary.every((s) => same(read(s), read(secondary[0]))) && secondary.length > 0 ? read(secondary[0]) : undefined
+  // A channel without module settings does not send the position.
+  const precision = (s: Channel.ChannelSettings) => s.moduleSettings?.positionPrecision ?? 0
   return {
     device: config.device,
     position: config.position,
     lora: config.lora,
     telemetry: moduleConfig.telemetry,
     mqtt: moduleConfig.mqtt,
-    primaryChannel: primary,
+    mapReport: moduleConfig.mqtt?.mapReportSettings,
+    primaryChannel: primary && { ...primary, positionPrecision: precision(primary) },
     secondaryChannels: {
       names: secondary.map((s) => s.name),
       psk: shared((s) => s.psk),
       uplinkEnabled: shared((s) => s.uplinkEnabled),
       downlinkEnabled: shared((s) => s.downlinkEnabled),
+      positionPrecision: shared(precision),
     },
   }
 }

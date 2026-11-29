@@ -93,6 +93,28 @@ Each of these is a choice Jim has not confirmed.
   so Internet "Yes" alone does not get a node online that has no network.
 - **Unknown firmware version:** the node is not written to.
 - **Favourites:** the notes are shown as text; the app sets no favourites.
+- **Jim:** A question about sharing the node's approximate position, after
+  the one about where it is: Yes with a slider of Meshtastic's own precision
+  steps, set on the primary channel; No with an explanation of what sharing is
+  good for. An online node that shares also reports to the map, with consent,
+  at the same precision, once an hour (`CONFIGURATION.md`).
+- **Claude:** The slider has four of Meshtastic's steps, not all ten: 5.8 km,
+  2.9 km, 1.5 km and 700 m (12 to 15 bits). Checked in the firmware source:
+  on a channel with the default key, firmware 2.8 lowers anything finer than
+  15 bits to 15, and the map report replaces anything outside 12 to 15 bits
+  with 14. A finer step would not stick, and a coarser one would be shown
+  more precisely on the map than chosen. It starts at 2.9 km, the firmware's
+  own default.
+- **Claude:** The explanation is shown under the question, so it is read
+  before answering, not only after choosing No.
+- **Claude:** Both answers turn position sharing off on the secondary
+  channels, so that "on the primary channel" and "No" hold on a node that
+  shared on another channel before.
+- **Claude:** The map settings follow from two answers (online, and sharing),
+  so they are worked out when the answers are merged (`together` in
+  `patches.ts`), not carried by a patch. Online and not sharing turns map
+  reporting off. Offline leaves the map settings alone: nothing reaches the
+  map without the gateway.
 
 ## Writing to a node
 

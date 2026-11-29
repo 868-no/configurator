@@ -6,7 +6,8 @@ import type { Transport } from './transport'
 // ?demo) and for tests. It answers a config read the way the firmware does,
 // and takes settings the way the firmware does, including the parts that are
 // easy to get wrong: nothing is kept until the commit, a managed node ignores
-// everything, and a new region turns "ignore MQTT" on and resets the MQTT topic.
+// everything, a new region turns "ignore MQTT" on and resets the MQTT topic, and
+// a channel with a public key does not get a position finer than 15 bits.
 
 export const DEMO_NODE_NUM = 0x8a3f21c4
 export const DEMO_PUBLIC_KEY = Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + 3) & 0xff)
@@ -132,6 +133,12 @@ function apply(node: DemoState, message: Admin.AdminMessage): Mesh.Routing_Error
     case 'setChannel':
       if (v.value.index < 0 || v.value.index >= node.channels.length) return Mesh.Routing_Error.BAD_REQUEST
       node.channels[v.value.index] = v.value
+      // As AdminModule::handleSetChannel does: a publicly readable channel is not given a precise position.
+      for (const { settings } of node.channels) {
+        if (settings?.moduleSettings && settings.psk.length <= 1 && settings.moduleSettings.positionPrecision > 15) {
+          settings.moduleSettings.positionPrecision = 15
+        }
+      }
       break
   }
   return Mesh.Routing_Error.NONE

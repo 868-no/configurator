@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf'
 import { Admin, Channel, Config, ModuleConfig } from '@meshtastic/protobufs'
-import type { Settings } from '../patches/patches'
+import type { ChannelFields, Settings } from '../patches/patches'
 import { ownerWithNames, sameNames, type Names } from './names'
 import type { NodeSnapshot } from './readNode'
 
@@ -76,13 +76,30 @@ export function planFor(snapshot: NodeSnapshot, settings: Settings, names: Names
     steps.push(moduleConfig('Status reports', { case: 'telemetry', value }))
   }
   if (settings.primaryChannel || settings.secondaryChannels) steps.push(...channelSteps(snapshot, settings))
-  if (settings.mqtt) {
-    const value = create(ModuleConfig.ModuleConfig_MQTTConfigSchema, { ...need(snapshot.moduleConfig.mqtt, 'MQTT settings'), ...settings.mqtt })
+  if (settings.mqtt || settings.mapReport) {
+    const now = need(snapshot.moduleConfig.mqtt, 'MQTT settings')
+    // The map report settings are part of the MQTT section, and go with it.
+    const mapReportSettings = settings.mapReport
+      ? create(ModuleConfig.ModuleConfig_MapReportSettingsSchema, { ...(now.mapReportSettings ?? create(ModuleConfig.ModuleConfig_MapReportSettingsSchema)), ...settings.mapReport })
+      : now.mapReportSettings
+    const value = create(ModuleConfig.ModuleConfig_MQTTConfigSchema, { ...now, ...settings.mqtt, mapReportSettings })
     steps.push(moduleConfig('Internet gateway', { case: 'mqtt', value }))
   }
 
   steps.push(admin('Saving and restarting', { case: 'commitEditSettings', value: true }))
   return steps
+}
+
+/** A channel's settings with ours on top. The position precision lives in the channel's module settings. */
+function channelSettings(
+  now: Channel.ChannelSettings = create(Channel.ChannelSettingsSchema),
+  { positionPrecision, ...fields }: ChannelFields,
+): Channel.ChannelSettings {
+  const moduleSettings =
+    positionPrecision === undefined
+      ? now.moduleSettings
+      : create(Channel.ModuleSettingsSchema, { ...(now.moduleSettings ?? create(Channel.ModuleSettingsSchema)), positionPrecision })
+  return create(Channel.ChannelSettingsSchema, { ...now, ...fields, moduleSettings })
 }
 
 /** Every channel slot: the primary first, then the secondaries by name, the rest switched off. */
@@ -96,7 +113,7 @@ function channelSteps(snapshot: NodeSnapshot, settings: Settings): Step[] {
   const slots: { role: Channel.Channel_Role; settings?: Channel.ChannelSettings; label: string }[] = [
     {
       role: Channel.Channel_Role.PRIMARY,
-      settings: create(Channel.ChannelSettingsSchema, { ...primary, ...settings.primaryChannel }),
+      settings: channelSettings(primary, settings.primaryChannel ?? {}),
       label: 'Primary channel',
     },
     // A channel the node already has under this name keeps its other settings.
@@ -104,7 +121,7 @@ function channelSteps(snapshot: NodeSnapshot, settings: Settings): Step[] {
       const kept = secondary.find((s) => s.name === name)
       return {
         role: Channel.Channel_Role.SECONDARY,
-        settings: create(Channel.ChannelSettingsSchema, kept ? { ...kept, ...each, name } : { ...each, name }),
+        settings: channelSettings(kept, { ...each, name }),
         label: `Channel ${name}`,
       }
     }),

@@ -3,7 +3,7 @@ import { Config, type ModuleConfig } from '@meshtastic/protobufs'
 type Fields<T> = Partial<Omit<T, '$typeName' | '$unknown'>>
 
 /** What a patch may set on a channel. */
-interface ChannelFields {
+export interface ChannelFields {
   /** Empty means the name of the modem preset. */
   name?: string
   psk?: Uint8Array
@@ -11,6 +11,8 @@ interface ChannelFields {
   uplinkEnabled?: boolean
   /** Traffic from the MQTT server is sent out on this channel. */
   downlinkEnabled?: boolean
+  /** How many bits of the position are sent on this channel. 0 means the position is not sent on it. */
+  positionPrecision?: number
 }
 
 /**
@@ -27,6 +29,8 @@ export interface Settings {
   lora?: Fields<Config.Config_LoRaConfig>
   telemetry?: Fields<ModuleConfig.ModuleConfig_TelemetryConfig>
   mqtt?: Fields<Omit<ModuleConfig.ModuleConfig_MQTTConfig, 'mapReportSettings'>>
+  /** What the node tells the map through the MQTT server (the MQTT section's map report settings). */
+  mapReport?: Fields<ModuleConfig.ModuleConfig_MapReportSettings>
   primaryChannel?: ChannelFields
   /** `names` is the whole list: channels not in it are removed. The other fields apply to each. */
   secondaryChannels?: Omit<ChannelFields, 'name'> & { names?: string[] }
@@ -34,7 +38,7 @@ export interface Settings {
 
 export type GraphicName =
   | 'moving' | 'still' | 'person' | 'building' | 'vehicle' | 'tower'
-  | 'plug' | 'battery' | 'solar' | 'online' | 'offline'
+  | 'plug' | 'battery' | 'solar' | 'online' | 'offline' | 'shared' | 'hidden'
   | 'north' | 'mid' | 'west' | 'east' | 'south'
 
 /**
@@ -48,6 +52,13 @@ export interface Group {
   short: string
   /** Only asked while this patch is chosen. */
   when?: Patch['id']
+  /** Shown under the question: what the choice is about. */
+  help?: string
+  /**
+   * The answers that carry a `slide` label are steps of one scale, offered as
+   * a single answer with a slider. This is how that answer is presented.
+   */
+  slider?: { name: string; description: string; graphic: GraphicName; label: string; start: Patch['id'] }
 }
 
 /**
@@ -72,6 +83,8 @@ export interface Patch {
   note?: string
   /** Answers to questions that are not asked while this patch is chosen. */
   implies?: Patch['id'][]
+  /** This patch is one step of its question's slider: the value at that step, in words. */
+  slide?: string
 }
 
 // The questions, the answers and what they set follow CONFIGURATION.md.
@@ -79,6 +92,19 @@ export interface Patch {
 export const groups: Group[] = [
   { id: 'move', question: 'Does it move?', short: 'Movement' },
   { id: 'place', question: 'Where is it located?', short: 'Location' },
+  {
+    id: 'share',
+    question: 'Do you want to share its approximate position with other users?',
+    short: 'Sharing',
+    help: 'Sharing makes it easier to find users in your area, and helps with diagnosing the network. We understand that some have privacy concerns about it, so it is up to you.',
+    slider: {
+      name: 'Yes',
+      description: 'Others see roughly where it is, never the exact spot. You choose how roughly.',
+      graphic: 'shared',
+      label: 'Shown to within about',
+      start: 'share-13',
+    },
+  },
   { id: 'power', question: 'How is it powered?', short: 'Power' },
   { id: 'internet', question: 'Does it have Internet access?', short: 'Internet', when: 'move-no' },
   { id: 'region', question: 'Which part of the country is it in?', short: 'Region', when: 'internet-yes' },
@@ -93,6 +119,26 @@ const DEFAULT_KEY = new Uint8Array([1])
 
 /** The regional channels. They double as the last part of the MQTT topic. */
 export const regions = ['Nord-Norge', 'Trøndelag', 'Vestlandet', 'Østlandet', 'Sørlandet']
+
+/**
+ * How roughly a position is shared: the number of bits of it that are sent,
+ * and what that comes to on the ground, as the firmware's own menu words it.
+ *
+ * These are Meshtastic's steps, but not all of them. Two limits in the
+ * firmware (checked in its source) leave these four:
+ * - On a channel with the default key, firmware 2.8 lowers anything finer
+ *   than 15 bits to 15 when the channel is set (PositionPrecision.h,
+ *   MAX_POSITION_PRECISION_PUBLIC_KEY). The primary channel has that key.
+ * - The map report takes 12 to 15 bits; anything else it replaces with 14
+ *   (MQTT.cpp). A coarser choice would be shown more precisely on the map
+ *   than the user asked for.
+ */
+export const precisions = [
+  { bits: 12, label: '5.8 km' },
+  { bits: 13, label: '2.9 km' },
+  { bits: 14, label: '1.5 km' },
+  { bits: 15, label: '700 m' },
+]
 
 const always = {
   lora: { configOkToMqtt: true, ignoreMqtt: false },
@@ -224,6 +270,25 @@ export const patches: Patch[] = [
     settings: { device: { role: Role.ROUTER } },
     when: 'move-no',
     note: 'Afterwards, consider adding neighbouring routers as favourites on this node, so hops between them cost nothing.',
+  },
+
+  // Sharing is on the primary channel only, so the secondary channels are told not to in both answers.
+  ...precisions.map(({ bits, label }): Patch => ({
+    id: `share-${bits}`,
+    group: 'share',
+    name: `Yes, to within about ${label}`,
+    description: `Others see it somewhere within about ${label} of where it is.`,
+    graphic: 'shared',
+    slide: label,
+    settings: { primaryChannel: { positionPrecision: bits }, secondaryChannels: { positionPrecision: 0 } },
+  })),
+  {
+    id: 'share-no',
+    group: 'share',
+    name: 'No',
+    description: 'Its position is not sent to other nodes or to the map.',
+    graphic: 'hidden',
+    settings: { primaryChannel: { positionPrecision: 0 }, secondaryChannels: { positionPrecision: 0 } },
   },
 
   {
@@ -370,12 +435,32 @@ export function canCombine(a: Patch, b: Patch): boolean {
   return !chain(a).some((x) => chain(b).some((y) => x.group === y.group && x.id !== y.id))
 }
 
+/**
+ * Settings that follow from two answers together, so no single patch can carry
+ * them: a node that is online and shares its position also reports it to the
+ * map, as roughly as it shares it on the mesh and once an hour (the shortest
+ * the firmware allows). A node that is online and does not share is kept off
+ * the map. Without Internet access nothing reaches the map either way, so its
+ * map settings are left alone.
+ */
+function together(settings: Settings): Settings {
+  const bits = settings.primaryChannel?.positionPrecision
+  if (!settings.mqtt?.enabled || bits === undefined) return {}
+  if (bits === 0) return { mqtt: { mapReportingEnabled: false } }
+  return {
+    mqtt: { mapReportingEnabled: true },
+    mapReport: { shouldReportLocation: true, positionPrecision: bits, publishIntervalSecs: HOUR },
+  }
+}
+
 /** The base settings (if any) and the applied patches, merged into one set of settings. */
 export function compose(selected: ReadonlySet<string>, base: Settings = {}): Settings {
   const result: Record<string, Record<string, unknown>> = {}
   // Sections of Settings are plain objects of fields, so merging is by section, then by field.
-  for (const settings of [base, ...applied(selected).map((p) => p.settings)]) {
+  const merge = (settings: Settings) => {
     for (const [section, fields] of Object.entries(settings) as [string, Record<string, unknown>][]) result[section] = { ...result[section], ...fields }
   }
+  for (const settings of [base, ...applied(selected).map((p) => p.settings)]) merge(settings)
+  merge(together(result))
   return result
 }

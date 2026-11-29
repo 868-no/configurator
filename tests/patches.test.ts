@@ -1,6 +1,6 @@
 import { describe as suite, expect, it } from 'vitest'
 import { describe } from '../src/patches/describe'
-import { applied, askedGroups, baseFor, canCombine, choose, clearGroup, compose, groups, isLegacy, options, patches, regions, restore, steps } from '../src/patches/patches'
+import { applied, askedGroups, baseFor, canCombine, choose, clearGroup, compose, groups, isLegacy, options, patches, precisions, regions, restore, steps } from '../src/patches/patches'
 
 const fields = (settings: object) =>
   Object.entries(settings as Record<string, object | undefined>).flatMap(([section, values]) => Object.keys(values ?? {}).map((f) => `${section}.${f}`))
@@ -62,11 +62,11 @@ suite('patches', () => {
 
   it('ask about Internet access only for a fixed node, and about the region only with Internet access', () => {
     const ids = (selected: ReadonlySet<string>) => askedGroups(selected).map((g) => g.id)
-    expect(ids(new Set())).toEqual(['move', 'power'])
-    expect(ids(answer('move-yes'))).toEqual(['move', 'place', 'power'])
-    expect(ids(answer('move-no'))).toEqual(['move', 'place', 'power', 'internet'])
-    expect(ids(answer('move-no', 'internet-no'))).toEqual(['move', 'place', 'power', 'internet'])
-    expect(ids(answer('move-no', 'internet-yes'))).toEqual(['move', 'place', 'power', 'internet', 'region'])
+    expect(ids(new Set())).toEqual(['move', 'share', 'power'])
+    expect(ids(answer('move-yes'))).toEqual(['move', 'place', 'share', 'power'])
+    expect(ids(answer('move-no'))).toEqual(['move', 'place', 'share', 'power', 'internet'])
+    expect(ids(answer('move-no', 'internet-no'))).toEqual(['move', 'place', 'share', 'power', 'internet'])
+    expect(ids(answer('move-no', 'internet-yes'))).toEqual(['move', 'place', 'share', 'power', 'internet', 'region'])
   })
 
   it('offer only the locations that fit whether the node moves', () => {
@@ -83,10 +83,10 @@ suite('patches', () => {
 
   it('lay the questions out as steps, open up to the first unanswered one', () => {
     const view = (...ids: string[]) => steps(answer(...ids)).map((s) => `${s.id}${s.answer ? '=' + s.answer.id : ''}${s.open ? '' : ' (closed)'}`)
-    expect(view()).toEqual(['move', 'power (closed)', 'summary (closed)'])
-    expect(view('move-no')).toEqual(['move=move-no', 'place', 'power (closed)', 'internet (closed)', 'summary (closed)'])
-    expect(view('move-no', 'power-solar')).toEqual(['move=move-no', 'place', 'power=power-solar (closed)', 'internet (closed)', 'summary (closed)'])
-    expect(view('move-yes', 'place-person', 'power-mains')).toEqual(['move=move-yes', 'place=place-person', 'power=power-mains', 'summary'])
+    expect(view()).toEqual(['move', 'share (closed)', 'power (closed)', 'summary (closed)'])
+    expect(view('move-no')).toEqual(['move=move-no', 'place', 'share (closed)', 'power (closed)', 'internet (closed)', 'summary (closed)'])
+    expect(view('move-no', 'power-solar')).toEqual(['move=move-no', 'place', 'share (closed)', 'power=power-solar (closed)', 'internet (closed)', 'summary (closed)'])
+    expect(view('move-yes', 'place-person', 'share-no', 'power-mains')).toEqual(['move=move-yes', 'place=place-person', 'share=share-no', 'power=power-mains', 'summary'])
   })
 
   it('restore stored answers, dropping what no longer exists or fits', () => {
@@ -173,6 +173,53 @@ suite('patches', () => {
     expect(byId('place-tower').note).toContain('neighbouring routers')
     expect(byId('internet-yes').settings.primaryChannel).toEqual({ uplinkEnabled: true })
     expect(byId('internet-yes').settings.secondaryChannels).toEqual({ uplinkEnabled: true, downlinkEnabled: true })
+  })
+
+  it('follow CONFIGURATION.md for sharing the position', () => {
+    const share = groups.find((g) => g.id === 'share')!
+    expect(groups.map((g) => g.id).indexOf('share')).toBe(groups.map((g) => g.id).indexOf('place') + 1)
+    expect(share.help).toMatch(/find users in your area.*diagnosing the network.*privacy concerns/)
+    // Meshtastic's own steps, as far as the firmware honours them on a default-key channel and in a map report.
+    expect(precisions).toEqual([
+      { bits: 12, label: '5.8 km' },
+      { bits: 13, label: '2.9 km' },
+      { bits: 14, label: '1.5 km' },
+      { bits: 15, label: '700 m' },
+    ])
+    const scale = options(share, new Set()).filter((p) => p.slide)
+    expect(scale.map((p) => p.slide)).toEqual(precisions.map((p) => p.label))
+    expect(scale.map((p) => p.id)).toContain(share.slider!.start)
+    // Shared on the primary channel only, as roughly as chosen.
+    expect(byId('share-14').settings).toEqual({ primaryChannel: { positionPrecision: 14 }, secondaryChannels: { positionPrecision: 0 } })
+    expect(byId('share-no').settings).toEqual({ primaryChannel: { positionPrecision: 0 }, secondaryChannels: { positionPrecision: 0 } })
+  })
+
+  it('report an online node to the map only when it shares its position, and as roughly', () => {
+    const online = ['move-no', 'internet-yes', 'region-3']
+    const shared = compose(answer(...online, 'share-12'))
+    expect(shared.mqtt).toMatchObject({ enabled: true, mapReportingEnabled: true })
+    expect(shared.mapReport).toEqual({ shouldReportLocation: true, positionPrecision: 12, publishIntervalSecs: 3600 })
+    expect(describe(shared)).toEqual(
+      expect.arrayContaining([
+        'Position shared on the primary channel, to within about 5.8 km',
+        'Position not shared on the secondary channels',
+        'Reports to the map on',
+        'Reported to the map every hour',
+        'Position on the map to within about 5.8 km',
+        'Agrees to its position being shown on the map',
+      ]),
+    )
+
+    const kept = compose(answer(...online, 'share-no'))
+    expect(kept.mqtt).toMatchObject({ enabled: true, mapReportingEnabled: false })
+    expect(kept.mapReport).toBeUndefined()
+    expect(describe(kept)).toContain('Position not shared on the primary channel')
+
+    // Without Internet access, or before the sharing question is answered, the map settings are left alone.
+    for (const selected of [answer('move-no', 'internet-no', 'share-15'), answer('move-yes', 'share-15'), answer(...online)]) {
+      expect(compose(selected).mqtt).not.toHaveProperty('mapReportingEnabled')
+      expect(compose(selected).mapReport).toBeUndefined()
+    }
   })
 
   it('merge into one configuration on top of the always-applied settings', () => {

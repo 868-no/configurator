@@ -12,8 +12,16 @@ const pick = (page: Page, answer: RegExp) => page.locator('.options').getByRole(
 const question = (page: Page) => page.locator('#step-heading')
 const progress = (page: Page) => page.getByRole('navigation', { name: 'Progress' })
 
+// "Yes" to sharing the position opens its slider instead of moving on.
+const share = async (page: Page) => {
+  await pick(page, /^Yes/)
+  await page.getByRole('button', { name: 'Next' }).click()
+}
+
 const answerAsFixedGateway = async (page: Page) => {
-  for (const answer of [/^No/, /^On a mountain top/, /^Solar/, /^Yes/, /^Vestlandet/]) await pick(page, answer)
+  for (const answer of [/^No/, /^On a mountain top/]) await pick(page, answer)
+  await share(page)
+  for (const answer of [/^Solar/, /^Yes/, /^Vestlandet/]) await pick(page, answer)
   await expect(question(page)).toHaveText('What will be set')
 }
 
@@ -36,11 +44,20 @@ test.afterEach(() => {
 
 test('asks one question at a time and follows the answers', async ({ page }) => {
   await expect(question(page)).toHaveText('Does it move?')
-  await expect(progress(page).locator('.label')).toHaveText(['Movement', 'Power', 'Summary'])
+  await expect(progress(page).locator('.label')).toHaveText(['Movement', 'Sharing', 'Power', 'Summary'])
   await pick(page, /^No/)
   await expect(question(page)).toHaveText('Where is it located?')
   await expect(page.locator('.options').getByRole('button')).toHaveText([/^In or on a building/, /^On a mountain top/])
   await pick(page, /^On a mountain top/)
+  await expect(question(page)).toHaveText('Do you want to share its approximate position with other users?')
+  await expect(page.getByRole('slider')).toHaveCount(0)
+  await pick(page, /^Yes/)
+  const slider = page.getByRole('slider', { name: 'Shown to within about' })
+  await expect(slider).toHaveAttribute('aria-valuetext', '2.9 km')
+  await slider.press('ArrowRight')
+  await expect(slider).toHaveAttribute('aria-valuetext', '1.5 km')
+  await expect(question(page)).toHaveText('Do you want to share its approximate position with other users?')
+  await page.getByRole('button', { name: 'Next' }).click()
   await pick(page, /^Solar/)
   await expect(question(page)).toHaveText('Does it have Internet access?')
   await pick(page, /^Yes/)
@@ -48,6 +65,8 @@ test('asks one question at a time and follows the answers', async ({ page }) => 
   await expect(progress(page).getByRole('button', { name: 'Summary' })).toBeDisabled()
   await pick(page, /^Vestlandet/)
   await expect(page.getByText('Topic msh/EU_868/NO/Vestlandet')).toBeVisible()
+  await expect(page.getByText('Position shared on the primary channel, to within about 1.5 km')).toBeVisible()
+  await expect(page.getByText('Position on the map to within about 1.5 km')).toBeVisible()
 })
 
 test('goes back through the progress graphic, and a changed answer drops what no longer fits', async ({ page }) => {
@@ -58,10 +77,14 @@ test('goes back through the progress graphic, and a changed answer drops what no
   await progress(page).getByRole('button', { name: 'Movement' }).click()
   await pick(page, /^Yes/)
   await expect(question(page)).toHaveText('Where is it located?')
-  await expect(progress(page).locator('.label')).toHaveText(['Movement', 'Location', 'Power', 'Summary'])
+  await expect(progress(page).locator('.label')).toHaveText(['Movement', 'Location', 'Sharing', 'Power', 'Summary'])
   await pick(page, /^On me/)
+  // The answers about sharing and power still stand.
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', '2.9 km')
+  await pick(page, /^No/)
   await expect(question(page)).toHaveText('How is it powered?')
   await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByText('Position not shared on the primary channel')).toBeVisible()
   await expect(page.getByText('Internet gateway (MQTT) off')).toBeVisible()
 })
 

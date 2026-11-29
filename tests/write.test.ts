@@ -29,6 +29,25 @@ describe('writing to a node', () => {
     expect(review(settings, after).filter((l) => l.changes)).toEqual([])
   })
 
+  it('shares the position on the primary channel only, and reports it to the map as roughly', async () => {
+    const { settings, after } = await configure(new Set([...fixed, 'share-14']))
+    const precision = (role: Channel.Channel_Role) =>
+      after.channels.filter((c) => c.role === role).map((c) => c.settings?.moduleSettings?.positionPrecision ?? 0)
+    expect(precision(Channel.Channel_Role.PRIMARY)).toEqual([14])
+    expect(precision(Channel.Channel_Role.SECONDARY)).toEqual([0, 0, 0, 0, 0])
+    expect(after.moduleConfig.mqtt).toMatchObject({ enabled: true, mapReportingEnabled: true })
+    expect(after.moduleConfig.mqtt?.mapReportSettings).toMatchObject({ shouldReportLocation: true, positionPrecision: 14, publishIntervalSecs: 3600 })
+    expect(review(settings, after).filter((l) => l.changes)).toEqual([])
+  })
+
+  it('stops a node that shared its position from sharing it, on the mesh and on the map', async () => {
+    await configure(new Set([...fixed, 'share-15']))
+    const { settings, after } = await configure(new Set([...fixed, 'share-no']))
+    expect(after.channels.map((c) => c.settings?.moduleSettings?.positionPrecision ?? 0)).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    expect(after.moduleConfig.mqtt?.mapReportingEnabled).toBe(false)
+    expect(review(settings, after).filter((l) => l.changes)).toEqual([])
+  })
+
   it('keeps the keypair, the name and everything it was not asked to set', async () => {
     const { after } = await configure(fixed)
     expect(after.config.security?.publicKey).toEqual(DEMO_PUBLIC_KEY)

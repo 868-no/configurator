@@ -95,6 +95,20 @@ const drawings: Record<GraphicName, ReactNode> = {
       <path className="fill" d="M8 40 40 8" />
     </>
   ),
+  shared: (
+    <>
+      <circle className="fill" cx="24" cy="23" r="18" />
+      <path d="M24 35c-5-6-7.5-9.5-7.5-13.5a7.5 7.5 0 0 1 15 0c0 4-2.5 7.5-7.5 13.5z" />
+      <circle cx="24" cy="21" r="2" />
+    </>
+  ),
+  hidden: (
+    <>
+      <path d="M24 40C16 30 13 25 13 20a11 11 0 0 1 22 0c0 5-3 10-11 20z" />
+      <circle cx="24" cy="20" r="4" />
+      <path className="fill" d="M8 40 40 8" />
+    </>
+  ),
   north: region(36, 8),
   mid: region(24, 20),
   west: region(11, 29),

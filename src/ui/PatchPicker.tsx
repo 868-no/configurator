@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { Identity } from '../mesh/identity'
 import { sameNames, type Names } from '../mesh/names'
 import { CannotWrite, planFor } from '../mesh/plan'
@@ -39,6 +39,7 @@ export function PatchPicker(props: Props) {
   const all = steps(selected)
   // Where the user asked to be. Ignored once that step is gone or out of reach.
   const [wanted, setWanted] = useState<string>()
+  const sliderId = useId()
   const current = all.find((s) => s.id === wanted && s.open) ?? all.find((s) => s.open && !s.answer)!
   const index = all.indexOf(current)
 
@@ -48,6 +49,15 @@ export function PatchPicker(props: Props) {
     const after = steps(next)
     setWanted(after[after.findIndex((s) => s.id === patch.group) + 1].id)
   }
+  // Answers without moving on: for an answer that still has something to adjust.
+  const stay = (patch: Patch) => {
+    onSelect(choose(selected, patch))
+    setWanted(patch.group)
+  }
+  const offered = current.group ? options(current.group, selected) : []
+  // The steps of the question's slider, if it has one: together they are one answer.
+  const scale = current.group?.slider ? offered.filter((p) => p.slide) : []
+  const onScale = scale.find((p) => selected.has(p.id))
 
   return (
     <section aria-labelledby="step-heading">
@@ -57,8 +67,39 @@ export function PatchPicker(props: Props) {
           <h2 id="step-heading" className="ask">
             {current.group.question}
           </h2>
+          {current.group.help && <p className="help">{current.group.help}</p>}
           <ul className="options">
-            {options(current.group, selected).map((patch) => {
+            {current.group.slider && scale.length > 0 && (
+              <li className={onScale ? 'chosen' : undefined}>
+                <button
+                  aria-pressed={onScale !== undefined}
+                  onClick={() => (onScale ? pick(onScale) : stay(scale.find((p) => p.id === current.group?.slider?.start) ?? scale[0]))}
+                >
+                  <Graphic name={current.group.slider.graphic} />
+                  <span className="text">
+                    <strong>{current.group.slider.name}</strong>
+                    <span>{current.group.slider.description}</span>
+                  </span>
+                </button>
+                {onScale && (
+                  <div className="slide">
+                    <label htmlFor={sliderId}>{current.group.slider.label}</label>
+                    <output htmlFor={sliderId}>{onScale.slide}</output>
+                    <input
+                      id={sliderId}
+                      type="range"
+                      min={0}
+                      max={scale.length - 1}
+                      step={1}
+                      value={scale.indexOf(onScale)}
+                      aria-valuetext={onScale.slide}
+                      onChange={(e) => stay(scale[Number(e.target.value)])}
+                    />
+                  </div>
+                )}
+              </li>
+            )}
+            {offered.filter((p) => !scale.includes(p)).map((patch) => {
               const chosen = selected.has(patch.id)
               return (
                 <li key={patch.id} className={chosen ? 'chosen' : undefined}>

@@ -30,7 +30,7 @@ const node = async () => {
 type Node = Awaited<ReturnType<typeof node>>
 const picker = (who: Node, selected: string[], names: { longName: string; shortName: string } = who.identity) =>
   renderToStaticMarkup(<PatchPicker {...who} names={names} selected={new Set(selected)} onSelect={() => {}} onWrite={() => {}} />)
-const done = ['move-no', 'place-building', 'power-solar', 'internet-no']
+const done = ['move-no', 'place-building', 'share-13', 'power-solar', 'internet-no']
 
 it('asks one question at a time, starting with the first unanswered one', async () => {
   const who = await node()
@@ -50,12 +50,29 @@ it('asks one question at a time, starting with the first unanswered one', async 
 it('shows progress, with only the answered steps and the next one open', async () => {
   const html = picker(await node(), ['move-no'])
   const labels = [...html.matchAll(/<span class="label">([^<]+)</g)].map((m) => m[1])
-  expect(labels).toEqual(['Movement', 'Location', 'Power', 'Internet', 'Summary'])
+  expect(labels).toEqual(['Movement', 'Location', 'Sharing', 'Power', 'Internet', 'Summary'])
   expect(html).toContain('title="Movement: No"')
-  expect(html.match(/<button disabled=""/g)).toHaveLength(3) // Power, Internet, Summary
+  expect(html.match(/<button disabled=""/g)).toHaveLength(4) // Sharing, Power, Internet, Summary
   expect(html).toContain('aria-current="step" title="Location"')
   expect(groups.map((g) => g.short)).toContain('Region')
   expect(picker(await node(), ['move-yes'])).not.toContain('Internet')
+})
+
+it('asks about sharing the position with one Yes that has a slider, and says what sharing is for', async () => {
+  const who = await node()
+  const asked = picker(who, ['move-no', 'place-building'])
+  expect(asked).toContain('Do you want to share its approximate position with other users?')
+  expect(asked).toContain('find users in your area')
+  expect(asked).toContain('privacy concerns')
+  expect([...asked.matchAll(/<strong>([^<]+)</g)].map((m) => m[1])).toEqual(['Yes', 'No'])
+  expect(asked).not.toContain('type="range"')
+
+  // Answered Yes: the slider shows, at the step chosen. (The wizard is asked to stay on the question.)
+  const chosen = renderToStaticMarkup(
+    <PatchPicker {...who} names={who.identity} selected={new Set(['move-no', 'place-building', 'share-14', 'power-solar', 'internet-no'])} onSelect={() => {}} onWrite={() => {}} />,
+  )
+  expect(chosen).toContain('Position shared on the primary channel, to within about 1.5 km')
+  expect(chosen).toContain('title="Sharing: Yes, to within about 1.5 km"')
 })
 
 it('opens on the summary when every question is already answered', async () => {

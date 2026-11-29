@@ -19,7 +19,6 @@ Channel list should look like this:
     Secondary channel, named "Østlandet", defualt encryption key.
     Secondary channel, named "Sørlandet", default encryption key.
 
-
 ## Special note about firmware 2.7.
 
 If the node is running firmware 2.7, then region EU_N_868 and preset Narrow Fast will not be available. Its settings must be manually replicated instead.
@@ -82,6 +81,19 @@ Set role to ROUTER.
 Note that the user should consider favoriting neighboring routers on this node, in order to take advantage of zero-cost hops.
 
 
+## Do you want to share your node's approximate position with other users?
+
+### Yes
+
+Provide a slider with steps that match Meshtastic's own values.
+
+Enable position sharing on the primary channel, and set the selected precision there.
+
+### No
+
+Explain that sharing makes it easier to find users in your area, and helps with network diagnostics - but that we understand some users have privacy concerns about it.
+
+
 ## Question: How is the node powered?
 
 ### Battery, manually charged.
@@ -119,6 +131,12 @@ Enable the MQTT module:
     Username: meshdev
     Password: large4cats
     Root topic: msh/EU_868/NO/<region>
+
+If the user has chosen to enable position sharing:
+    Map reporting: true
+    Consent: true
+    Position accuracy: Match primary channel position accuracy.
+    Interval: 1 hour
 
 ### No
 
