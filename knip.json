@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["public/theme-boot.js"],
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true

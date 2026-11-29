@@ -21,6 +21,8 @@ export default tseslint.config(
     },
   },
   { files: ['e2e/**/*.ts', '*.config.{ts,js}'], languageOptions: { globals: globals.node } },
+  // A classic script the page loads before anything else, not a module.
+  { files: ['public/**/*.js'], languageOptions: { globals: globals.browser, sourceType: 'script' } },
   {
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],

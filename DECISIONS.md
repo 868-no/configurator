@@ -136,6 +136,12 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
   configured the same way in quick succession. Names and keys are always read
   from the connected node and never stored. **Claude:** only answer ids are
   stored; ids that no longer exist or fit are dropped on load.
+- **Jim:** A theme switch, with the choice kept in local storage only: no
+  cookies. **Claude:** Auto, Light and Dark as in the map's Settings, in the
+  header. Auto follows the browser and is stored as nothing. A script of its
+  own (`public/theme-boot.js`) sets the theme before the first paint, as on
+  the map. The choice is not shared with the map or 868.no: each site has its
+  own storage.
 - **Claude:** The private key is read but hidden until the user asks to see
   it. Name limits are 24 bytes (long) and 4 bytes (short) of UTF-8.
 - **Claude:** A simulated node is available with `?demo`, for development and

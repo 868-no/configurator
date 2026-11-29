@@ -103,6 +103,25 @@ test('remembers the answers for the next node, across a reload, until started ov
   await expect(question(page)).toHaveText('Does it move?')
 })
 
+test('keeps the chosen theme across a reload, in local storage and without cookies', async ({ page, context }) => {
+  const html = page.locator('html')
+  const stored = () => page.evaluate(() => localStorage.getItem('868configurator.theme'))
+  await page.getByRole('radio', { name: 'Light' }).check()
+  await expect(html).toHaveAttribute('data-theme', 'light')
+  expect(await stored()).toBe('light')
+  await page.reload()
+  await expect(html).toHaveAttribute('data-theme', 'light')
+  await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked()
+  await page.getByRole('radio', { name: 'Dark' }).check()
+  await expect(html).toHaveAttribute('data-theme', 'dark')
+  // Auto is the absence of a choice: nothing is stored, and the browser decides.
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.getByRole('radio', { name: 'Auto' }).check()
+  await expect(html).toHaveAttribute('data-theme', 'light')
+  expect(await stored()).toBeNull()
+  expect(await context.cookies()).toEqual([])
+})
+
 test('has no accessibility violations on a question or on the summary', async ({ page }) => {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   await answerAsFixedGateway(page)

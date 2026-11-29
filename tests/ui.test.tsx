@@ -5,6 +5,7 @@ import { identityOf } from '../src/mesh/identity'
 import { readNode } from '../src/mesh/readNode'
 import { NodeCard } from '../src/ui/NodeCard'
 import { PatchPicker } from '../src/ui/PatchPicker'
+import { ThemeSwitch } from '../src/ui/ThemeSwitch'
 import { groups, patches } from '../src/patches/patches'
 
 it('shows the node identity without printing the private key', async () => {
@@ -14,6 +15,12 @@ it('shows the node identity without printing the private key', async () => {
   expect(html).toContain('VKN')
   expect(html).toContain('AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw=') // public key
   expect(html).toContain('Read from the node, hidden')
+})
+
+it('offers the three themes, following the browser until one is chosen', () => {
+  const html = renderToStaticMarkup(<ThemeSwitch />)
+  expect([...html.matchAll(/<span>([^<]+)</g)].map((m) => m[1])).toEqual(['Auto', 'Light', 'Dark'])
+  expect(html.match(/<input[^>]*checked[^>]*>/g)).toEqual([expect.stringContaining('value="system"')])
 })
 
 const node = async () => {

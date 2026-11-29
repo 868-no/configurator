@@ -103,7 +103,6 @@ export function Backdrop() {
     if (!canvas || !ctx) return
 
     const still = matchMedia('(prefers-reduced-motion: reduce)')
-    const scheme = matchMedia('(prefers-color-scheme: light)')
     let line = ''
     let accent = ''
     let frame = 0
@@ -133,12 +132,14 @@ export function Backdrop() {
     setUp()
     addEventListener('resize', setUp)
     still.addEventListener('change', setUp)
-    scheme.addEventListener('change', setUp)
+    // The theme is data-theme on <html>: the viewer's choice, or the browser's preference (ui/ThemeSwitch.tsx).
+    const theme = new MutationObserver(setUp)
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
       cancelAnimationFrame(frame)
       removeEventListener('resize', setUp)
       still.removeEventListener('change', setUp)
-      scheme.removeEventListener('change', setUp)
+      theme.disconnect()
     }
   }, [])
 

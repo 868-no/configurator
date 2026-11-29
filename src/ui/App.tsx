@@ -13,6 +13,7 @@ import type { Settings } from '../patches/patches'
 import { Backdrop } from './Backdrop'
 import { NodeCard } from './NodeCard'
 import { PatchPicker, type Progress } from './PatchPicker'
+import { ThemeSwitch } from './ThemeSwitch'
 
 type Link =
   | { phase: 'idle'; notice?: string; good?: boolean }
@@ -104,10 +105,13 @@ export function App() {
       <Backdrop />
       <main>
         <header>
-          <h1 className="brand" aria-label="868.no Configurator">
-            <span className="brand-num">868</span>
-            <span className="brand-tld">.no</span> Configurator
-          </h1>
+          <div className="head-row">
+            <h1 className="brand" aria-label="868.no Configurator">
+              <span className="brand-num">868</span>
+              <span className="brand-tld">.no</span> Configurator
+            </h1>
+            <ThemeSwitch />
+          </div>
           <p>Set up a Meshtastic node by answering a few questions. Its keys stay as they are, and so does its name unless you change it.</p>
         </header>
 
