@@ -1,0 +1,381 @@
+import { Config, type ModuleConfig } from '@meshtastic/protobufs'
+
+type Fields<T> = Partial<Omit<T, '$typeName' | '$unknown'>>
+
+/** What a patch may set on a channel. */
+interface ChannelFields {
+  /** Empty means the name of the modem preset. */
+  name?: string
+  psk?: Uint8Array
+  /** Mesh traffic on this channel is sent to the MQTT server. */
+  uplinkEnabled?: boolean
+  /** Traffic from the MQTT server is sent out on this channel. */
+  downlinkEnabled?: boolean
+}
+
+/**
+ * The settings a patch may carry. A field left out keeps whatever the node has.
+ *
+ * The node's identity cannot be expressed here on purpose: there is no owner
+ * (long and short name) and no security section (keypair, admin keys). Do not
+ * add them. Coordinates stay out too: `fixedPosition` only tells the node to
+ * keep reporting the position it already has.
+ */
+export interface Settings {
+  device?: Fields<Omit<Config.Config_DeviceConfig, 'isManaged' | 'serialEnabled'>>
+  position?: Fields<Config.Config_PositionConfig>
+  lora?: Fields<Config.Config_LoRaConfig>
+  telemetry?: Fields<ModuleConfig.ModuleConfig_TelemetryConfig>
+  mqtt?: Fields<Omit<ModuleConfig.ModuleConfig_MQTTConfig, 'mapReportSettings'>>
+  primaryChannel?: ChannelFields
+  /** `names` is the whole list: channels not in it are removed. The other fields apply to each. */
+  secondaryChannels?: Omit<ChannelFields, 'name'> & { names?: string[] }
+}
+
+export type GraphicName =
+  | 'moving' | 'still' | 'person' | 'building' | 'vehicle' | 'tower'
+  | 'plug' | 'battery' | 'solar' | 'online' | 'offline'
+  | 'north' | 'mid' | 'west' | 'east' | 'south'
+
+/**
+ * A question put to the user. At most one of its patches applies; while it is
+ * unanswered, that part of the node is left alone.
+ */
+export interface Group {
+  id: string
+  question: string
+  /** A word or two for the progress graphic. */
+  short: string
+  /** Only asked while this patch is chosen. */
+  when?: Patch['id']
+}
+
+/**
+ * A small set of settings: one answer to one question. A configuration is the
+ * chosen patches merged together, on top of the settings every node gets.
+ *
+ * Rule (enforced by tests): two patches that can be chosen together never set
+ * the same field. That is what keeps patches independent: any combination is
+ * valid, the order of merging does not matter, and each value has one place
+ * to change.
+ */
+export interface Patch {
+  id: string
+  group: Group['id']
+  name: string
+  description: string
+  graphic: GraphicName
+  settings: Settings
+  /** Only offered while this patch is chosen. */
+  when?: Patch['id']
+  /** Something the user should do by hand afterwards. */
+  note?: string
+  /** Answers to questions that are not asked while this patch is chosen. */
+  implies?: Patch['id'][]
+}
+
+// The questions, the answers and what they set follow CONFIGURATION.md.
+
+export const groups: Group[] = [
+  { id: 'move', question: 'Does it move?', short: 'Movement' },
+  { id: 'place', question: 'Where is it located?', short: 'Location' },
+  { id: 'power', question: 'How is it powered?', short: 'Power' },
+  { id: 'internet', question: 'Does it have Internet access?', short: 'Internet', when: 'move-no' },
+  { id: 'region', question: 'Which part of the country is it in?', short: 'Region', when: 'internet-yes' },
+]
+
+const HOUR = 3600
+const Role = Config.Config_DeviceConfig_Role
+const favouriteYours = 'Afterwards, add your personal node as a favourite on this node.'
+
+/** One byte holding 1 is how a channel says "the default key". */
+const DEFAULT_KEY = new Uint8Array([1])
+
+/** The regional channels. They double as the last part of the MQTT topic. */
+export const regions = ['Nord-Norge', 'Trøndelag', 'Vestlandet', 'Østlandet', 'Sørlandet']
+
+const always = {
+  lora: { configOkToMqtt: true, ignoreMqtt: false },
+  secondaryChannels: { names: regions, psk: DEFAULT_KEY },
+} satisfies Settings
+
+/** Every node on firmware 2.8 or newer gets these. */
+const base28: Settings = {
+  ...always,
+  lora: {
+    region: Config.Config_LoRaConfig_RegionCode.EU_N_868,
+    usePreset: true,
+    modemPreset: Config.Config_LoRaConfig_ModemPreset.NARROW_FAST,
+    // Not in CONFIGURATION.md, but needed to end up on the mesh's frequency: a node that was on
+    // an older custom setup keeps its frequency override otherwise. Slot 0 means the region's
+    // own choice, which for the narrow region is slot 1 (869.442 MHz), as wiki.868.no says.
+    channelNum: 0,
+    overrideFrequency: 0,
+    ...always.lora,
+  },
+  primaryChannel: { name: '', psk: DEFAULT_KEY },
+}
+
+/**
+ * Firmware 2.7 has neither the narrow region nor the Narrow Fast preset, so the
+ * same modem settings are spelled out, and the primary channel carries the
+ * name the preset would have given it.
+ */
+const base27: Settings = {
+  ...always,
+  lora: {
+    // CONFIGURATION.md names no region for 2.7. EU 868 is what wiki.868.no says to use there.
+    region: Config.Config_LoRaConfig_RegionCode.EU_868,
+    usePreset: false,
+    bandwidth: 62, // the firmware reads 62 as 62.5 kHz
+    spreadFactor: 7,
+    codingRate: 6,
+    overrideFrequency: 869.44165,
+    ...always.lora,
+  },
+  primaryChannel: { name: 'NarrowFast', psk: DEFAULT_KEY },
+}
+
+/** The settings applied whatever the answers, or undefined when the firmware version is unknown. */
+export function baseFor(firmware: string | undefined): Settings | undefined {
+  const [major, minor] = (firmware ?? '').split('.').map(Number)
+  if (!Number.isFinite(major) || !Number.isFinite(minor)) return undefined
+  return major > 2 || (major === 2 && minor >= 8) ? base28 : base27
+}
+
+/** Whether the node's firmware needs the hand-written radio settings. */
+export const isLegacy = (firmware: string | undefined) => baseFor(firmware) === base27
+
+const noTelemetry: Settings = {
+  telemetry: {
+    deviceTelemetryEnabled: false,
+    environmentMeasurementEnabled: false,
+    airQualityEnabled: false,
+    powerMeasurementEnabled: false,
+    healthMeasurementEnabled: false,
+  },
+}
+
+export const patches: Patch[] = [
+  {
+    id: 'move-yes',
+    group: 'move',
+    name: 'Yes',
+    description: 'Carried or in a vehicle. Uses GPS and shares its position when it has moved. Set up without Internet access.',
+    graphic: 'moving',
+    settings: {
+      device: { nodeInfoBroadcastSecs: 3 * HOUR },
+      position: {
+        gpsMode: Config.Config_PositionConfig_GpsMode.ENABLED,
+        positionBroadcastSmartEnabled: true,
+        positionBroadcastSecs: 3 * HOUR,
+        fixedPosition: false,
+      },
+    },
+    implies: ['internet-no'],
+  },
+  {
+    id: 'move-no',
+    group: 'move',
+    name: 'No',
+    description: 'Mounted in one place. Keeps the position it has now and reports it twice a day.',
+    graphic: 'still',
+    settings: {
+      device: { nodeInfoBroadcastSecs: 12 * HOUR },
+      position: { fixedPosition: true, positionBroadcastSecs: 12 * HOUR },
+    },
+  },
+
+  {
+    id: 'place-person',
+    group: 'place',
+    name: 'On me',
+    description: 'In a pocket or a bag. Relays for others when no better-placed node has.',
+    graphic: 'person',
+    settings: { device: { role: Role.CLIENT } },
+    when: 'move-yes',
+  },
+  {
+    id: 'place-building',
+    group: 'place',
+    name: 'In or on a building, or other structure',
+    description: 'In a window, on a wall, a roof or a mast. Gives your own nodes a strong link to the mesh.',
+    graphic: 'building',
+    settings: { device: { role: Role.CLIENT_BASE } },
+    when: 'move-no',
+    note: favouriteYours,
+  },
+  {
+    id: 'place-vehicle',
+    group: 'place',
+    name: 'On a vehicle',
+    description: 'Mounted on a car or a boat. Gives the node you carry a strong link to the mesh.',
+    graphic: 'vehicle',
+    settings: { device: { role: Role.CLIENT_BASE } },
+    when: 'move-yes',
+    note: favouriteYours,
+  },
+  {
+    id: 'place-tower',
+    group: 'place',
+    name: 'On a mountain top',
+    description: 'A site with a wide view. Always relays, so agree it with local users first.',
+    graphic: 'tower',
+    settings: { device: { role: Role.ROUTER } },
+    when: 'move-no',
+    note: 'Afterwards, consider adding neighbouring routers as favourites on this node, so hops between them cost nothing.',
+  },
+
+  {
+    id: 'power-mains',
+    group: 'power',
+    name: 'Constantly',
+    description: 'Plugged into mains or another supply that does not run out. Sends no status reports.',
+    graphic: 'plug',
+    settings: noTelemetry,
+  },
+  {
+    id: 'power-battery',
+    group: 'power',
+    name: 'Battery',
+    description: 'Runs on a battery you charge or swap yourself. Sends no status reports.',
+    graphic: 'battery',
+    settings: noTelemetry,
+  },
+  {
+    id: 'power-solar',
+    group: 'power',
+    name: 'Solar',
+    description: 'A panel keeps its battery charged. Reports its battery voltage every 3 hours, so a dark spell shows up in time.',
+    graphic: 'solar',
+    settings: { telemetry: { deviceTelemetryEnabled: true, deviceUpdateInterval: 3 * HOUR } },
+  },
+
+  {
+    id: 'internet-yes',
+    group: 'internet',
+    name: 'Yes',
+    description: 'Passes traffic between the mesh and the 868.no server, which also feeds the map.',
+    graphic: 'online',
+    settings: {
+      mqtt: { enabled: true, address: 'mqtt.868.no', username: 'meshdev', password: 'large4cats' },
+      primaryChannel: { uplinkEnabled: true },
+      secondaryChannels: { uplinkEnabled: true, downlinkEnabled: true },
+    },
+  },
+  {
+    id: 'internet-no',
+    group: 'internet',
+    name: 'No',
+    description: 'Talks over radio only.',
+    graphic: 'offline',
+    settings: {
+      mqtt: { enabled: false },
+      primaryChannel: { uplinkEnabled: false, downlinkEnabled: false },
+      secondaryChannels: { uplinkEnabled: false, downlinkEnabled: false },
+    },
+  },
+
+  ...regions.map((name, i): Patch => ({
+    id: `region-${i}`,
+    group: 'region',
+    name,
+    description: `Traffic is sent to the server under ${name}.`,
+    graphic: (['north', 'mid', 'west', 'east', 'south'] as const)[i],
+    settings: { mqtt: { root: `msh/EU_868/NO/${name}` } },
+  })),
+]
+
+const groupOf = (patch: Patch) => groups.find((g) => g.id === patch.group)!
+const byId = (id: Patch['id']) => patches.find((p) => p.id === id)!
+
+/** The answers on offer for a question, given the answers so far. */
+export function options(group: Group, selected: ReadonlySet<string>): Patch[] {
+  if (group.when && !selected.has(group.when)) return []
+  return patches.filter((p) => p.group === group.id && (!p.when || selected.has(p.when)))
+}
+
+/** The questions to ask, given the answers so far: those with something to choose from. */
+export function askedGroups(selected: ReadonlySet<string>): Group[] {
+  return groups.filter((g) => options(g, selected).length > 0)
+}
+
+/** One stop in the wizard: a question, or the summary at the end. */
+export interface Step {
+  id: string
+  label: string
+  /** Missing for the summary. */
+  group?: Group
+  answer?: Patch
+  /** Every question before it is answered, so the user may go here. */
+  open: boolean
+}
+
+const SUMMARY = 'summary'
+
+/** The wizard's steps, given the answers so far. Answers can add or remove later questions. */
+export function steps(selected: ReadonlySet<string>): Step[] {
+  let open = true
+  const questions = askedGroups(selected).map((group): Step => {
+    const answer = options(group, selected).find((p) => selected.has(p.id))
+    const step = { id: group.id, label: group.short, group, answer, open }
+    open &&= answer !== undefined
+    return step
+  })
+  return [...questions, { id: SUMMARY, label: 'Summary', open }]
+}
+
+/** Answers that are no longer on offer do not count. */
+function prune(selected: Set<string>): Set<string> {
+  const offered = new Set(groups.flatMap((g) => options(g, selected)).map((p) => p.id))
+  const kept = new Set([...selected].filter((id) => offered.has(id)))
+  // Dropping an answer can take a follow-up away, so go round again.
+  return kept.size === selected.size ? kept : prune(kept)
+}
+
+/** A selection from stored ids: unknown ones and answers that are not on offer are dropped. */
+export function restore(ids: Iterable<string>): Set<string> {
+  return prune(new Set(patches.filter((p) => new Set(ids).has(p.id)).map((p) => p.id)))
+}
+
+/** A new selection after the user answers a question with this patch. */
+export function choose(selected: ReadonlySet<string>, patch: Patch): Set<string> {
+  const next = new Set(clearGroup(selected, patch.group))
+  next.add(patch.id)
+  return prune(next)
+}
+
+/** A new selection with a question unanswered again: that part of the node is left alone. */
+export function clearGroup(selected: ReadonlySet<string>, groupId: Group['id']): Set<string> {
+  return prune(new Set(patches.filter((p) => selected.has(p.id) && p.group !== groupId).map((p) => p.id)))
+}
+
+/** The chosen patches plus the answers they imply, in the order of the list. */
+export function applied(selected: ReadonlySet<string>): Patch[] {
+  const ids = new Set(selected)
+  for (const p of patches) if (selected.has(p.id)) for (const id of p.implies ?? []) ids.add(id)
+  return patches.filter((p) => ids.has(p.id))
+}
+
+/** A patch and the answers that must be given before its question is asked. */
+function chain(patch: Patch): Patch[] {
+  const conditions = [groupOf(patch).when, patch.when].filter((id) => id !== undefined)
+  return [patch, ...conditions.flatMap((id) => chain(byId(id)))]
+}
+
+/** Whether two patches can be part of the same configuration. */
+export function canCombine(a: Patch, b: Patch): boolean {
+  if (a.id === b.id) return false
+  if (a.implies?.includes(b.id) || b.implies?.includes(a.id)) return true
+  return !chain(a).some((x) => chain(b).some((y) => x.group === y.group && x.id !== y.id))
+}
+
+/** The base settings (if any) and the applied patches, merged into one set of settings. */
+export function compose(selected: ReadonlySet<string>, base: Settings = {}): Settings {
+  const result: Record<string, Record<string, unknown>> = {}
+  // Sections of Settings are plain objects of fields, so merging is by section, then by field.
+  for (const settings of [base, ...applied(selected).map((p) => p.settings)]) {
+    for (const [section, fields] of Object.entries(settings) as [string, Record<string, unknown>][]) result[section] = { ...result[section], ...fields }
+  }
+  return result
+}

@@ -1,0 +1,127 @@
+# Configuration
+
+This document describes the configuration changes the tool will make. Some are always applied, while others are based on user input.
+
+
+## Always apply
+
+Region EU_N_868 and preset Narrow Fast.
+
+Enable "Ok to MQTT".
+
+Disable "Ignore MQTT".
+
+Channel list should look like this:
+    Primary channel, empty name field, default encryption key.
+    Secondary channel, named "Nord-Norge", default encryption key.
+    Secondary channel, named "Trøndelag", default encryption key.
+    Secondary channel, named "Vestlandet", default encryption key.
+    Secondary channel, named "Østlandet", defualt encryption key.
+    Secondary channel, named "Sørlandet", default encryption key.
+
+
+## Special note about firmware 2.7.
+
+If the node is running firmware 2.7, then region EU_N_868 and preset Narrow Fast will not be available. Its settings must be manually replicated instead.
+
+LoRa settings:
+    Use Preset: False
+    Bandwidth: 62
+    Spread Factor: 7
+    Coding Rate: 6
+    Frequency Override: 869.44165 MHz
+
+Primary channel must be explicitly named "NarrowFast".
+
+
+## Question: Does the node move?
+
+### Yes
+
+Enable GPS and smart position.
+
+Set nodeinfo and position broadcast intervals to 3 hours.
+
+### No
+
+Enable fixed location.
+
+Set nodeinfo a position broadcast intervals to 12 hours.
+
+
+## Question: Where is the node located?
+
+### On me
+
+Only avaiable when "Does it move: Yes".
+
+Set role to CLIENT.
+
+### In or on a building, or other structure
+
+Only avaiable when "Does it move: No".
+
+Set role to CLIENT_BASE.
+
+Note that the user should add their personal node as a favorite on this node afterwards.
+
+### On a vehicle
+
+Only avaiable when "Does it move: Yes".
+
+Set role to CLIENT_BASE.
+
+Note that the user should add their personal node as a favorite on this node afterwards.
+
+### On a mountain top
+
+Only avaiable when "Does it move: No".
+
+Set role to ROUTER.
+
+Note that the user should consider favoriting neighboring routers on this node, in order to take advantage of zero-cost hops.
+
+
+## Question: How is the node powered?
+
+### Battery, manually charged.
+
+Disable all telemetry.
+
+### Solar panel
+
+Enable voltage reporting, 3 hour interval.
+
+### Constant supply
+
+Disable all telemetry.
+
+
+## Question: Does the node have Internet access?
+
+Only show this question if the node is in a fixed position.
+If it is NOT in a fixed position, treat this question as answered "No".
+
+### Yes
+
+Enable uplink on the default channel.
+Enable uplink and downlink on all secondary channels.
+
+Ask the user for their region:
+    Nord-Norge
+    Trøndelag
+    Vestlandet
+    Østlandet
+    Sørlandet
+
+Enable the MQTT module:
+    Server: mqtt.868.no
+    Username: meshdev
+    Password: large4cats
+    Root topic: msh/EU_868/NO/<region>
+
+### No
+
+Disable the MQTT module.
+
+Disable all uplinks and downlinks.

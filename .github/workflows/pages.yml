@@ -1,0 +1,72 @@
+# Checks the app and, from main, deploys it to GitHub Pages
+# (https://config.868.no/, set by public/CNAME).
+#
+# The checks run in the same Docker-wrapped toolchain as local development
+# (scripts/node.sh, scripts/e2e.sh), so CI and laptops agree: types, ESLint,
+# Stylelint, knip, unit tests, the build, a dependency audit, and the
+# end-to-end tests in Chromium against the simulated node. Nothing is
+# deployed unless all of them pass, and what is deployed is the build that
+# was tested.
+#
+# Web Serial and Web Bluetooth need a secure context: Pages serves https.
+name: pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per branch at a time. A deploy is never cancelled halfway.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check (types, lint, unit, build, end-to-end)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/node.sh npm ci --no-audit --no-fund
+      # Known vulnerabilities in any dependency, development tools included
+      # (they build what ships): a finding blocks the deploy.
+      - name: npm audit
+        run: scripts/node.sh npm audit
+      - name: types, ESLint, Stylelint, knip, unit tests, build
+        run: scripts/node.sh npm run check
+      - name: end-to-end tests
+        run: scripts/e2e.sh
+      - name: keep the failure traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: e2e/.results
+          include-hidden-files: true
+          retention-days: 7
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: github.event_name != 'pull_request'
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  deploy:
+    name: deploy (config.868.no)
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
