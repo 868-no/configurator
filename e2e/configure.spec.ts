@@ -53,9 +53,9 @@ test('asks one question at a time and follows the answers', async ({ page }) => 
   await expect(page.getByRole('slider')).toHaveCount(0)
   await pick(page, /^Yes/)
   const slider = page.getByRole('slider', { name: 'Shown to within about' })
-  await expect(slider).toHaveAttribute('aria-valuetext', '2.9 km')
-  await slider.press('ArrowRight')
   await expect(slider).toHaveAttribute('aria-valuetext', '1.5 km')
+  await slider.press('ArrowLeft')
+  await expect(slider).toHaveAttribute('aria-valuetext', '2.9 km')
   await expect(question(page)).toHaveText('Do you want to share its approximate position with other users?')
   await page.getByRole('button', { name: 'Next' }).click()
   await pick(page, /^Solar/)
@@ -65,8 +65,8 @@ test('asks one question at a time and follows the answers', async ({ page }) => 
   await expect(progress(page).getByRole('button', { name: 'Summary' })).toBeDisabled()
   await pick(page, /^Vestlandet/)
   await expect(page.getByText('Topic msh/EU_868/NO/Vestlandet')).toBeVisible()
-  await expect(page.getByText('Position shared on the primary channel, to within about 1.5 km')).toBeVisible()
-  await expect(page.getByText('Position on the map to within about 1.5 km')).toBeVisible()
+  await expect(page.getByText('Position shared on the primary channel, to within about 2.9 km')).toBeVisible()
+  await expect(page.getByText('Position on the map to within about 2.9 km')).toBeVisible()
 })
 
 test('goes back through the progress graphic, and a changed answer drops what no longer fits', async ({ page }) => {
@@ -80,7 +80,7 @@ test('goes back through the progress graphic, and a changed answer drops what no
   await expect(progress(page).locator('.label')).toHaveText(['Movement', 'Location', 'Sharing', 'Power', 'Summary'])
   await pick(page, /^On me/)
   // The answers about sharing and power still stand.
-  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', '2.9 km')
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', '1.5 km')
   await pick(page, /^No/)
   await expect(question(page)).toHaveText('How is it powered?')
   await page.getByRole('button', { name: 'Next' }).click()

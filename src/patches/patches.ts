@@ -102,7 +102,7 @@ export const groups: Group[] = [
       description: 'Others see roughly where it is, never the exact spot. You choose how roughly.',
       graphic: 'shared',
       label: 'Shown to within about',
-      start: 'share-13',
+      start: 'share-14',
     },
   },
   { id: 'power', question: 'How is it powered?', short: 'Power' },

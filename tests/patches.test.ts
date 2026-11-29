@@ -188,7 +188,7 @@ suite('patches', () => {
     ])
     const scale = options(share, new Set()).filter((p) => p.slide)
     expect(scale.map((p) => p.slide)).toEqual(precisions.map((p) => p.label))
-    expect(scale.map((p) => p.id)).toContain(share.slider!.start)
+    expect(share.slider!.start).toBe('share-14') // 1.5 km
     // Shared on the primary channel only, as roughly as chosen.
     expect(byId('share-14').settings).toEqual({ primaryChannel: { positionPrecision: 14 }, secondaryChannels: { positionPrecision: 0 } })
     expect(byId('share-no').settings).toEqual({ primaryChannel: { positionPrecision: 0 }, secondaryChannels: { positionPrecision: 0 } })

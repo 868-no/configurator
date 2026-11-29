@@ -103,8 +103,8 @@ Each of these is a choice Jim has not confirmed.
   on a channel with the default key, firmware 2.8 lowers anything finer than
   15 bits to 15, and the map report replaces anything outside 12 to 15 bits
   with 14. A finer step would not stick, and a coarser one would be shown
-  more precisely on the map than chosen. It starts at 2.9 km, the firmware's
-  own default.
+  more precisely on the map than chosen.
+- **Jim:** The slider starts at 1.5 km.
 - **Claude:** The explanation is shown under the question, so it is read
   before answering, not only after choosing No.
 - **Claude:** Both answers turn position sharing off on the secondary
