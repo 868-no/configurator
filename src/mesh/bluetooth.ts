@@ -93,7 +93,13 @@ export async function connectBluetooth(): Promise<Transport> {
     transport.onClose('The Bluetooth connection dropped.')
   })
   fromNum.addEventListener('characteristicvaluechanged', () => void drain())
-  await exclusive(() => fromNum.startNotifications())
+  try {
+    await exclusive(() => fromNum.startNotifications())
+  } catch (e) {
+    // No transport is handed back, so nothing else would ever close this link.
+    await transport.close()
+    throw e
+  }
   // Deliver anything already queued once the caller has attached onPacket.
   queueMicrotask(() => void drain())
 
