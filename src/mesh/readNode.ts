@@ -1,5 +1,6 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { Channel, Config, Mesh, ModuleConfig } from '@meshtastic/protobufs'
+import type { Coordinates } from './place'
 import type { Transport } from './transport'
 
 type Sections<V extends { case: string | undefined; value?: unknown }> = {
@@ -11,14 +12,18 @@ export interface NodeSnapshot {
   myInfo: Mesh.MyNodeInfo
   /** The node's own User record: long name, short name, hardware, public key. */
   owner?: Mesh.User
-  /** The node knows where it is: a fixed position has something to report. */
-  located: boolean
+  /** Where the node says it is, when it knows: a fixed position then has something to report. */
+  position?: Coordinates
   metadata?: Mesh.DeviceMetadata
   config: Sections<Config.Config['payloadVariant']>
   moduleConfig: Sections<ModuleConfig.ModuleConfig['payloadVariant']>
   channels: Channel.Channel[]
   lockdown?: Mesh.LockdownStatus
 }
+
+/** The settings of the node's channels with this role, in slot order. */
+export const channelsWith = (snapshot: Pick<NodeSnapshot, 'channels'>, role: Channel.Channel_Role): Channel.ChannelSettings[] =>
+  snapshot.channels.filter((c) => c.role === role && c.settings).sort((a, b) => a.index - b.index).map((c) => c.settings!)
 
 const toRadio = (payloadVariant: Mesh.ToRadio['payloadVariant']) =>
   toBinary(Mesh.ToRadioSchema, create(Mesh.ToRadioSchema, { payloadVariant }))
@@ -36,8 +41,8 @@ export function readNode(transport: Transport, quietMs = 8000): Promise<NodeSnap
     let myInfo: Mesh.MyNodeInfo | undefined
     // The docs say not to rely on message order, so keep every user until my_info is known.
     const users = new Map<number, Mesh.User>()
-    const located = new Set<number>()
-    const snapshot: Omit<NodeSnapshot, 'myInfo' | 'owner' | 'located'> = { config: {}, moduleConfig: {}, channels: [] }
+    const positions = new Map<number, Coordinates>()
+    const snapshot: Omit<NodeSnapshot, 'myInfo' | 'owner' | 'position'> = { config: {}, moduleConfig: {}, channels: [] }
     let received = 0
 
     let timer: ReturnType<typeof setTimeout>
@@ -80,7 +85,9 @@ export function readNode(transport: Transport, quietMs = 8000): Promise<NodeSnap
           break
         case 'nodeInfo':
           if (v.value.user) users.set(v.value.num, v.value.user)
-          if (v.value.position?.latitudeI || v.value.position?.longitudeI) located.add(v.value.num)
+          if (v.value.position?.latitudeI || v.value.position?.longitudeI) {
+            positions.set(v.value.num, { latitudeI: v.value.position.latitudeI ?? 0, longitudeI: v.value.position.longitudeI ?? 0 })
+          }
           break
         case 'metadata':
           snapshot.metadata = v.value
@@ -105,7 +112,7 @@ export function readNode(transport: Transport, quietMs = 8000): Promise<NodeSnap
           if (v.value !== nonce) break // The end of someone else's earlier read.
           finish(() => {
             if (!myInfo) reject(new Error('The node finished its configuration read without identifying itself.'))
-            else resolve({ ...snapshot, myInfo, owner: users.get(myInfo.myNodeNum), located: located.has(myInfo.myNodeNum) })
+            else resolve({ ...snapshot, myInfo, owner: users.get(myInfo.myNodeNum), position: positions.get(myInfo.myNodeNum) })
           })
           break
       }

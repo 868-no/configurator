@@ -191,6 +191,23 @@ section > .notice:first-of-type { margin: 0 0 1rem; }
   .graphic { width: 2.75rem; height: 2.75rem; }
 }
 
+/* Where a fixed node is mounted: two fields side by side, the explanation above them. */
+.place { margin: 1.5rem 0 0; padding: 1.25rem 0 0; border: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 0.875rem 1.25rem; }
+.place legend { padding: 0; font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.place p { grid-column: 1 / -1; max-width: none; margin: 0; }
+.place label { display: grid; gap: 0.375rem; align-content: start; }
+.place label > span { color: var(--muted); font-size: 0.875rem; }
+.place input { width: 100%; }
+.place input[aria-invalid='true'] { border-color: var(--err); }
+.place small { color: var(--muted); font-size: 0.8125rem; }
+.place small.problem { color: var(--err); }
+
+/* The factory reset, offered above the write button: a tick box with what it costs spelled out. */
+.reset { display: flex; align-items: flex-start; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); cursor: pointer; }
+.reset input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0.1875rem 0 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+.reset .text { display: grid; gap: 0.25rem; }
+.reset .text span { color: var(--muted); font-size: 0.875rem; max-width: 65ch; }
+
 /* The summary: what writing would change stands out, what the node already has steps back. */
 .count { color: var(--muted); margin-bottom: 1rem; }
 .summary li.same { color: var(--muted); }

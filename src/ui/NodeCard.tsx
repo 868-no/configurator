@@ -15,9 +15,11 @@ interface Props {
   onNames: (names: Names) => void
   via: string
   onDisconnect: () => void
+  /** A write is under way: the node must not be disconnected or renamed in the middle of it. */
+  busy?: boolean
 }
 
-export function NodeCard({ identity, names, onNames, via, onDisconnect }: Props) {
+export function NodeCard({ identity, names, onNames, via, onDisconnect, busy = false }: Props) {
   const [showPrivate, setShowPrivate] = useState(false)
   const [editing, setEditing] = useState(false)
   const { publicKey, privateKey } = identity
@@ -37,7 +39,7 @@ export function NodeCard({ identity, names, onNames, via, onDisconnect }: Props)
               .join(', ')}
           </p>
         </div>
-        <button className="quiet" onClick={onDisconnect}>
+        <button className="quiet" disabled={busy} onClick={onDisconnect}>
           Disconnect
         </button>
       </div>
@@ -59,7 +61,7 @@ export function NodeCard({ identity, names, onNames, via, onDisconnect }: Props)
               {identity.longName || 'unnamed'}.
             </span>
           )}
-          <button className="link" onClick={() => setEditing(true)}>
+          <button className="link" disabled={busy} onClick={() => setEditing(true)}>
             Change name
           </button>
           {renamed && (
@@ -92,7 +94,7 @@ export function NodeCard({ identity, names, onNames, via, onDisconnect }: Props)
 
       <p className="kept">
         {identity.keys === 'pair'
-          ? 'The keys are never changed, and the name only changes if you change it here. The node keeps its identity and its direct messages keep working.'
+          ? 'The keys are never changed, and the name only changes if you change it here. The node keeps its identity.'
           : keyNotes[identity.keys]}
       </p>
       {identity.managed && (

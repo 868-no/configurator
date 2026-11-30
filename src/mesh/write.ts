@@ -1,12 +1,19 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { Admin, Mesh, Portnums } from '@meshtastic/protobufs'
-import type { Step } from './plan'
+import type { WriteStep } from './plan'
 import type { Transport } from './transport'
 
 // Sends admin messages to the connected node itself and waits for the node to
 // confirm each one. With want_response set, the firmware answers every admin
 // message with a routing packet that names the request: no error, or the
 // reason it refused (AdminModule.cpp, the end of handleReceivedProtobuf).
+//
+// A write that stops halfway is not undone by the node: what it was sent is
+// already in effect in its memory, and it saves that itself if it is sent
+// anything more than a minute later (expireStaleEditTransaction). Only a
+// restart drops it. So every failure tells the user to restart the node.
+
+const RESTART = 'Restart the node (switch it off and on) before connecting it again, so that nothing half-set is kept.'
 
 const errorNames: Partial<Record<Mesh.Routing_Error, string>> = {
   [Mesh.Routing_Error.BAD_REQUEST]: 'the node rejected the values',
@@ -15,17 +22,16 @@ const errorNames: Partial<Record<Mesh.Routing_Error, string>> = {
 
 /** The routing error in a packet answering request `id`, or undefined if the packet is something else. */
 function answerTo(id: number, bytes: Uint8Array): Mesh.Routing_Error | undefined {
-  let message: Mesh.FromRadio
   try {
-    message = fromBinary(Mesh.FromRadioSchema, bytes)
+    const message = fromBinary(Mesh.FromRadioSchema, bytes)
+    if (message.payloadVariant.case !== 'packet') return undefined
+    const packet = message.payloadVariant.value.payloadVariant
+    if (packet.case !== 'decoded' || packet.value.requestId !== id || packet.value.portnum !== Portnums.PortNum.ROUTING_APP) return undefined
+    const routing = fromBinary(Mesh.RoutingSchema, packet.value.payload).variant
+    return routing.case === 'errorReason' ? routing.value : Mesh.Routing_Error.NONE
   } catch {
-    return undefined
+    return undefined // a corrupt frame is not an answer
   }
-  if (message.payloadVariant.case !== 'packet') return undefined
-  const packet = message.payloadVariant.value.payloadVariant
-  if (packet.case !== 'decoded' || packet.value.requestId !== id || packet.value.portnum !== Portnums.PortNum.ROUTING_APP) return undefined
-  const routing = fromBinary(Mesh.RoutingSchema, packet.value.payload).variant
-  return routing.case === 'errorReason' ? routing.value : Mesh.Routing_Error.NONE
 }
 
 /**
@@ -39,7 +45,7 @@ function answerTo(id: number, bytes: Uint8Array): Mesh.Routing_Error | undefined
 export async function writeNode(
   transport: Transport,
   nodeNum: number,
-  steps: Step[],
+  steps: WriteStep[],
   onProgress: (done: number, label: string) => void = () => {},
   answerMs = 10_000,
 ): Promise<void> {
@@ -51,20 +57,20 @@ export async function writeNode(
       const id = (crypto.getRandomValues(new Uint32Array(1))[0] | 1) >>> 0
       const outcome = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(
-          () => (last ? resolve() : reject(new Error(`The node did not confirm "${step.label}". Nothing was saved; connect it again to check.`))),
+          () => (last ? resolve() : reject(new Error(`The node did not confirm "${step.label}". ${RESTART}`))),
           answerMs,
         )
         transport.onClose = (reason) => {
           clearTimeout(timer)
           if (last) resolve()
-          else reject(new Error(`The connection was lost at "${step.label}": ${reason} Connect the node again to check what it has.`))
+          else reject(new Error(`The connection was lost at "${step.label}": ${reason} ${RESTART}`))
         }
         transport.onPacket = (bytes) => {
           const error = answerTo(id, bytes)
           if (error === undefined) return
           clearTimeout(timer)
           if (error === Mesh.Routing_Error.NONE) resolve()
-          else reject(new Error(`"${step.label}" was not accepted: ${errorNames[error] ?? `error ${Mesh.Routing_Error[error]}`}.`))
+          else reject(new Error(`"${step.label}" was not accepted: ${errorNames[error] ?? `error ${Mesh.Routing_Error[error]}`}. ${RESTART}`))
         }
       })
       // A failed send is reported once, as the outcome of this step.

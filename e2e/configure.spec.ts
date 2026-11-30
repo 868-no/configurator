@@ -114,6 +114,51 @@ test('writes a new name, and reads names from the node again for the next one', 
   await expect(page.getByText('It is still called')).toHaveCount(0)
 })
 
+test('gives a fixed node the coordinates entered, and refuses ones that make no sense', async ({ page }) => {
+  await answerAsFixedGateway(page)
+  await expect(page.getByText('The node has a position: 59.98000, 10.67000.')).toBeVisible()
+  await page.getByLabel('Latitude').fill('95')
+  await expect(page.getByText('Enter a latitude in decimal degrees')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Write to node' })).toBeDisabled()
+  await page.getByLabel('Latitude').fill('60,3913')
+  await page.getByLabel('Longitude').fill('5.3221')
+  await expect(page.locator('.summary li.changes').filter({ hasText: 'Position 60.39130, 5.32210' })).toBeVisible()
+  await page.getByRole('button', { name: 'Write to node' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Settings written to VKN' })).toBeVisible()
+
+  // Connected again: the node has the new position, and the fields are empty for the next node.
+  await connect(page)
+  await expect(page.getByText('The node has a position: 60.39130, 5.32210.')).toBeVisible()
+  await expect(page.getByLabel('Latitude')).toHaveValue('')
+  await expect(question(page)).toHaveText('This node is set up')
+})
+
+test('resets a node to factory settings when asked, and puts its name and position back on the next connection', async ({ page }) => {
+  await answerAsFixedGateway(page)
+  const reset = page.getByRole('checkbox', { name: /Reset to factory settings first/ })
+  await expect(reset).not.toBeChecked()
+  await reset.check()
+  await page.getByRole('button', { name: 'Reset to factory settings', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'VKN is being reset to factory settings' })).toBeVisible()
+
+  // The node is blank now, but it is shown with the name it had, pending, and its old position is filled in.
+  await connect(page)
+  await expect(page.getByText('It is still called 21c4, Meshtastic 21c4.')).toBeVisible()
+  await expect(page.getByLabel('Latitude')).toHaveValue('59.9800000')
+  await expect(page.locator('.summary li.changes').filter({ hasText: 'Name VKN, Vettakollen Nord' })).toBeVisible()
+  await expect(page.locator('.summary li.changes').filter({ hasText: 'Position 59.98000, 10.67000' })).toBeVisible()
+  // The simulated node keeps its keypair through a reset, as the firmware does: nothing to put back.
+  await expect(page.getByText('Keys put back')).toHaveCount(0)
+  await expect(reset).not.toBeChecked()
+  await page.getByRole('button', { name: 'Write to node' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Settings written to VKN' })).toBeVisible()
+
+  await connect(page)
+  await expect(question(page)).toHaveText('This node is set up')
+  await expect(page.getByText('It is still called')).toHaveCount(0)
+  await expect(page.getByText('The node has a position: 59.98000, 10.67000.')).toBeVisible()
+})
+
 test('remembers the answers for the next node, across a reload, until started over', async ({ page }) => {
   await answerAsFixedGateway(page)
   await page.reload()

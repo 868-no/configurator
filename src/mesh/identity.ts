@@ -3,10 +3,15 @@ import type { NodeSnapshot } from './readNode'
 
 /**
  * What makes a node this particular node on the mesh. Patches never carry
- * any of it: no set_owner, no security config.
+ * any of it: no names, no keys.
  */
 export interface Identity {
   nodeNum: number
+  /**
+   * The hardware's own id, as hex, where the node reports one. Unlike the node
+   * number, which firmware 2.8 derives from the public key, it survives a new keypair.
+   */
+  deviceId?: string
   /** "!a1b2c3d4", the form shown in the apps. */
   nodeId: string
   longName: string
@@ -39,6 +44,7 @@ export function identityOf(snapshot: NodeSnapshot): Identity {
 
   return {
     nodeNum: myInfo.myNodeNum,
+    deviceId: myInfo.deviceId.length > 0 ? Array.from(myInfo.deviceId, (b) => b.toString(16).padStart(2, '0')).join('') : undefined,
     nodeId: '!' + myInfo.myNodeNum.toString(16).padStart(8, '0'),
     longName: owner?.longName ?? '',
     shortName: owner?.shortName ?? '',
@@ -49,6 +55,14 @@ export function identityOf(snapshot: NodeSnapshot): Identity {
     keys: privateKey && publicKey ? 'pair' : publicKey ? 'public-only' : locked || !security ? 'unreadable' : 'none',
     managed: security?.isManaged ?? false,
   }
+}
+
+/**
+ * Whether two readings are of the same physical node. The hardware id decides
+ * where both have one; the node number otherwise (it changes with the keypair).
+ */
+export function sameNode(a: Pick<Identity, 'nodeNum' | 'deviceId'>, b: Pick<Identity, 'nodeNum' | 'deviceId'>): boolean {
+  return a.deviceId !== undefined && b.deviceId !== undefined ? a.deviceId === b.deviceId : a.nodeNum === b.nodeNum
 }
 
 export function toBase64(bytes: Uint8Array): string {

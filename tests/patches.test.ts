@@ -124,7 +124,19 @@ suite('patches', () => {
   })
 
   it('follow CONFIGURATION.md for what is always applied', () => {
-    expect(base.lora).toEqual({ region: 32, usePreset: true, modemPreset: 12, configOkToMqtt: true, ignoreMqtt: false, channelNum: 0, overrideFrequency: 0 })
+    expect(base.lora).toEqual({
+      region: 32,
+      usePreset: true,
+      modemPreset: 12,
+      configOkToMqtt: true,
+      ignoreMqtt: false,
+      overrideDutyCycle: false,
+      txPower: 0,
+      channelNum: 0,
+      overrideFrequency: 0,
+    })
+    expect(base.device).toEqual({ tzdef: 'CET-1CEST,M3.5.0,M10.5.0/3' })
+    expect(base27.device).toEqual(base.device)
     expect(base.primaryChannel).toEqual({ name: '', psk: new Uint8Array([1]) })
     expect(base.secondaryChannels).toEqual({
       names: ['Nord-Norge', 'Trøndelag', 'Vestlandet', 'Østlandet', 'Sørlandet'],
@@ -148,6 +160,8 @@ suite('patches', () => {
       overrideFrequency: 869.44165,
       configOkToMqtt: true,
       ignoreMqtt: false,
+      overrideDutyCycle: false,
+      txPower: 0,
     })
     expect(base27.lora).not.toHaveProperty('modemPreset')
     expect(base27.primaryChannel?.name).toBe('NarrowFast')
@@ -156,8 +170,8 @@ suite('patches', () => {
 
   it('follow CONFIGURATION.md for the answers', () => {
     expect(byId('move-yes').settings).toEqual({
-      device: { nodeInfoBroadcastSecs: 10800 },
-      position: { gpsMode: 1, positionBroadcastSmartEnabled: true, positionBroadcastSecs: 10800, fixedPosition: false },
+      device: { nodeInfoBroadcastSecs: 21600 },
+      position: { gpsMode: 1, positionBroadcastSmartEnabled: true, broadcastSmartMinimumIntervalSecs: 900, positionBroadcastSecs: 10800, fixedPosition: false },
     })
     expect(byId('move-no').settings).toEqual({
       device: { nodeInfoBroadcastSecs: 43200 },
@@ -180,6 +194,9 @@ suite('patches', () => {
     })
     const roles = ['place-person', 'place-building', 'place-vehicle', 'place-tower'].map((id) => byId(id).settings.device?.role)
     expect(roles).toEqual([0, 12, 12, 2]) // CLIENT, CLIENT_BASE, CLIENT_BASE, ROUTER
+    // A router's own messages are passed on once, everyone else's three times.
+    const hops = ['place-person', 'place-building', 'place-vehicle', 'place-tower'].map((id) => byId(id).settings.lora?.hopLimit)
+    expect(hops).toEqual([3, 3, 3, 1])
     expect(byId('place-person').note).toBeUndefined()
     expect(byId('place-building').note).toBe(byId('place-vehicle').note)
     expect(byId('place-tower').note).toContain('neighbouring routers')
@@ -243,12 +260,28 @@ suite('patches', () => {
   it('set, in every answer to a question, each setting that any of its answers sets', () => {
     // Otherwise a node keeps what an earlier answer gave it when the opposite one is chosen later.
     // Follow-up settings that only mean something under one answer are the exceptions.
-    const onlyUnderOneAnswer = ['telemetry.deviceUpdateInterval', 'mqtt.address', 'mqtt.username', 'mqtt.password', 'mqtt.tlsEnabled', 'mqtt.encryptionEnabled', 'mqtt.proxyToClientEnabled']
+    const onlyUnderOneAnswer = ['position.broadcastSmartMinimumIntervalSecs', 'telemetry.deviceUpdateInterval', 'mqtt.address', 'mqtt.username', 'mqtt.password', 'mqtt.tlsEnabled', 'mqtt.encryptionEnabled', 'mqtt.proxyToClientEnabled']
     for (const group of groups) {
       const answers = patches.filter((p) => p.group === group.id)
       const all = [...new Set(answers.flatMap((p) => fields(p.settings)))].filter((f) => !onlyUnderOneAnswer.includes(f))
       for (const p of answers) expect(all.filter((f) => !fields(p.settings).includes(f)), p.id).toEqual([])
     }
+  })
+
+  it('have a router report its status however it is powered, twice a day', () => {
+    // 12 hours is the least the firmware lets a router have, so that is what a solar router gets too.
+    for (const power of ['power-mains', 'power-battery', 'power-solar']) {
+      expect(compose(answer('move-no', 'place-tower', power)).telemetry).toMatchObject({ deviceTelemetryEnabled: true, deviceUpdateInterval: 43200 })
+    }
+    expect(compose(answer('move-no', 'place-building', 'power-solar')).telemetry).toMatchObject({ deviceUpdateInterval: 10800 })
+    expect(compose(answer('move-no', 'place-tower', 'power-mains')).telemetry).toMatchObject({ environmentMeasurementEnabled: false })
+    expect(compose(answer('move-no', 'place-building', 'power-mains')).telemetry).toMatchObject({ deviceTelemetryEnabled: false })
+    expect(describe(compose(answer('move-no', 'place-tower', 'power-mains'), base))).toEqual(
+      expect.arrayContaining(['Battery voltage and uptime every 12 hours', 'Its messages are passed on up to 1 time', 'Clock on Norwegian time', 'Keeps to the legal limit on airtime', 'Transmit power: the most the region allows']),
+    )
+    expect(describe(compose(answer('move-yes', 'place-person')))).toEqual(
+      expect.arrayContaining(['Name and hardware announced every 6 hours', 'Position at most every 15 minutes', 'Its messages are passed on up to 3 times']),
+    )
   })
 
   it('merge into one configuration on top of the always-applied settings', () => {
@@ -258,7 +291,7 @@ suite('patches', () => {
         'Region EU 868 (Narrow)',
         'Modem preset Narrow fast',
         'Name and hardware announced every 12 hours',
-        'Fixed position: keeps reporting the position it has now',
+        'Fixed position: reports one position, whatever the GPS says',
         'Position at least every 12 hours',
         'Battery voltage and uptime every 3 hours',
         'Topic msh/EU_868/NO/Trøndelag',

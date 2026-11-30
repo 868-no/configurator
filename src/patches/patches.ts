@@ -21,7 +21,7 @@ export interface ChannelFields {
  * The node's identity cannot be expressed here on purpose: there is no owner
  * (long and short name) and no security section (keypair, admin keys). Do not
  * add them. Coordinates stay out too: `fixedPosition` only tells the node to
- * keep reporting the position it already has.
+ * report one position; which one is entered per node (mesh/place.ts).
  */
 export interface Settings {
   device?: Fields<Omit<Config.Config_DeviceConfig, 'isManaged' | 'serialEnabled'>>
@@ -112,6 +112,12 @@ export const groups: Group[] = [
 
 const HOUR = 3600
 const Role = Config.Config_DeviceConfig_Role
+/** How many times a message from an ordinary node may be passed on. */
+const HOPS = 3
+/** How often a node that reports its status does so. */
+const STATUS_EVERY = 3 * HOUR
+/** The same for a router: the shortest interval the firmware lets a router have. */
+const ROUTER_STATUS_EVERY = 12 * HOUR
 const favouriteYours = 'Afterwards, add your personal node as a favourite on this node.'
 
 /** One byte holding 1 is how a channel says "the default key". */
@@ -140,8 +146,22 @@ export const precisions = [
   { bits: 15, label: '700 m' },
 ]
 
+/** Norwegian time, for the clock on a node's screen. */
+export const TIMEZONE = 'CET-1CEST,M3.5.0,M10.5.0/3'
+
+/** The power limit of the 868 MHz regions in the firmware's region table, in dBm. */
+export const POWER_LIMIT_868 = 27
+
 const always = {
-  lora: { configOkToMqtt: true, ignoreMqtt: false },
+  device: { tzdef: TIMEZONE },
+  lora: {
+    configOkToMqtt: true,
+    ignoreMqtt: false,
+    // The firmware's defaults, so a node does not keep a hand-set power or an overridden duty cycle limit.
+    // Power 0 means "the most the region allows".
+    overrideDutyCycle: false,
+    txPower: 0,
+  },
   secondaryChannels: { names: regions, psk: DEFAULT_KEY },
 } satisfies Settings
 
@@ -207,13 +227,15 @@ export const patches: Patch[] = [
     id: 'move-yes',
     group: 'move',
     name: 'Yes',
-    description: 'Carried or in a vehicle. Uses GPS and shares its position when it has moved. Set up without Internet access.',
+    description: 'Carried or in a vehicle. Uses GPS and shares its position when it has moved, at most every 15 minutes. Set up without Internet access.',
     graphic: 'moving',
     settings: {
-      device: { nodeInfoBroadcastSecs: 3 * HOUR },
+      device: { nodeInfoBroadcastSecs: 6 * HOUR },
       position: {
         gpsMode: Config.Config_PositionConfig_GpsMode.ENABLED,
         positionBroadcastSmartEnabled: true,
+        // Never more often than every 15 minutes, however much it moves.
+        broadcastSmartMinimumIntervalSecs: 15 * 60,
         positionBroadcastSecs: 3 * HOUR,
         fixedPosition: false,
       },
@@ -224,7 +246,7 @@ export const patches: Patch[] = [
     id: 'move-no',
     group: 'move',
     name: 'No',
-    description: 'Mounted in one place. Keeps the position it has now and reports it twice a day, with its GPS off.',
+    description: 'Mounted in one place. Reports one position twice a day, with its GPS off.',
     graphic: 'still',
     settings: {
       device: { nodeInfoBroadcastSecs: 12 * HOUR },
@@ -244,7 +266,7 @@ export const patches: Patch[] = [
     name: 'On me',
     description: 'In a pocket or a bag. Relays for others when no better-placed node has.',
     graphic: 'person',
-    settings: { device: { role: Role.CLIENT } },
+    settings: { device: { role: Role.CLIENT }, lora: { hopLimit: HOPS } },
     when: 'move-yes',
   },
   {
@@ -253,7 +275,7 @@ export const patches: Patch[] = [
     name: 'In or on a building, or other structure',
     description: 'In a window, on a wall, a roof or a mast. Gives your own nodes a strong link to the mesh.',
     graphic: 'building',
-    settings: { device: { role: Role.CLIENT_BASE } },
+    settings: { device: { role: Role.CLIENT_BASE }, lora: { hopLimit: HOPS } },
     when: 'move-no',
     note: favouriteYours,
   },
@@ -263,7 +285,7 @@ export const patches: Patch[] = [
     name: 'On a vehicle',
     description: 'Mounted on a car or a boat. Gives the node you carry a strong link to the mesh.',
     graphic: 'vehicle',
-    settings: { device: { role: Role.CLIENT_BASE } },
+    settings: { device: { role: Role.CLIENT_BASE }, lora: { hopLimit: HOPS } },
     when: 'move-yes',
     note: favouriteYours,
   },
@@ -271,9 +293,10 @@ export const patches: Patch[] = [
     id: 'place-tower',
     group: 'place',
     name: 'On a mountain top',
-    description: 'A site with a wide view. Always relays, so agree it with local users first.',
+    description: 'A site with a wide view. Always relays, so agree it with local users first. Reports its status twice a day.',
     graphic: 'tower',
-    settings: { device: { role: Role.ROUTER } },
+    // A router's own messages need one hop: it is heard widely as it is.
+    settings: { device: { role: Role.ROUTER }, lora: { hopLimit: 1 } },
     when: 'move-no',
     note: 'Afterwards, consider adding neighbouring routers as favourites on this node, so hops between them cost nothing.',
   },
@@ -301,7 +324,7 @@ export const patches: Patch[] = [
     id: 'power-mains',
     group: 'power',
     name: 'Constantly',
-    description: 'Plugged into mains or another supply that does not run out. Sends no status reports.',
+    description: 'Plugged into mains or another supply that does not run out.',
     graphic: 'plug',
     settings: noTelemetry,
   },
@@ -309,7 +332,7 @@ export const patches: Patch[] = [
     id: 'power-battery',
     group: 'power',
     name: 'Battery',
-    description: 'Runs on a battery you charge or swap yourself. Sends no status reports.',
+    description: 'Runs on a battery you charge or swap yourself.',
     graphic: 'battery',
     settings: noTelemetry,
   },
@@ -317,10 +340,10 @@ export const patches: Patch[] = [
     id: 'power-solar',
     group: 'power',
     name: 'Solar',
-    description: 'A panel keeps its battery charged. Reports its battery voltage every 3 hours, so a dark spell shows up in time.',
+    description: 'A panel keeps its battery charged. Reports its battery voltage, so a dark spell shows up in time.',
     graphic: 'solar',
     // Voltage only: the readings the other answers turn off are turned off here too.
-    settings: { telemetry: { ...noTelemetry.telemetry, deviceTelemetryEnabled: true, deviceUpdateInterval: 3 * HOUR } },
+    settings: { telemetry: { ...noTelemetry.telemetry, deviceTelemetryEnabled: true, deviceUpdateInterval: STATUS_EVERY } },
   },
 
   {
@@ -418,7 +441,8 @@ function prune(selected: Set<string>): Set<string> {
 
 /** A selection from stored ids: unknown ones and answers that are not on offer are dropped. */
 export function restore(ids: Iterable<string>): Set<string> {
-  return prune(new Set(patches.filter((p) => new Set(ids).has(p.id)).map((p) => p.id)))
+  const stored = new Set(ids)
+  return prune(new Set(patches.filter((p) => stored.has(p.id)).map((p) => p.id)))
 }
 
 /** A new selection after the user answers a question with this patch. */
@@ -464,6 +488,24 @@ export function canCombine(a: Patch, b: Patch): boolean {
  * answered, the map settings are left alone.
  */
 function together(settings: Settings): Settings {
+  return { ...routerStatus(settings), ...mapReporting(settings) }
+}
+
+/**
+ * A router reports its status however it is powered: its channel use and
+ * airtime are what show how the mesh around it is doing. The power question
+ * owns the telemetry settings, so this goes on top of its answer.
+ *
+ * Every 12 hours, not the 3 hours of a solar node: the firmware raises a
+ * router's telemetry interval to at least 12 hours when it starts. Found on
+ * real hardware: a shorter interval does not stick.
+ */
+function routerStatus(settings: Settings): Settings {
+  if (settings.device?.role !== Role.ROUTER) return {}
+  return { telemetry: { deviceTelemetryEnabled: true, deviceUpdateInterval: ROUTER_STATUS_EVERY } }
+}
+
+function mapReporting(settings: Settings): Settings {
   const bits = settings.primaryChannel?.positionPrecision
   const online = settings.mqtt?.enabled
   if (bits === undefined || online === undefined) return {}
@@ -482,6 +524,7 @@ export function compose(selected: ReadonlySet<string>, base: Settings = {}): Set
     for (const [section, fields] of Object.entries(settings) as [string, Record<string, unknown>][]) result[section] = { ...result[section], ...fields }
   }
   for (const settings of [base, ...applied(selected).map((p) => p.settings)]) merge(settings)
+  // After the patches, and on top of them: these depend on what the answers add up to.
   merge(together(result))
   return result
 }

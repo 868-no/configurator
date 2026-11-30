@@ -1,6 +1,6 @@
 import { Channel, Config } from '@meshtastic/protobufs'
-import type { NodeSnapshot } from '../mesh/readNode'
-import { precisions, type Settings } from './patches'
+import { channelsWith, type NodeSnapshot } from '../mesh/readNode'
+import { POWER_LIMIT_868, precisions, TIMEZONE, type Settings } from './patches'
 
 // Turns settings into the lines shown to the user, and compares them with what
 // a node has now. The summary, the check before writing and the check after
@@ -49,9 +49,13 @@ const labels: Labels = {
     configOkToMqtt: (v) =>
       v ? "Others may pass this node's packets on to the Internet" : "Others may not pass this node's packets on to the Internet",
     ignoreMqtt: (v) => (v ? 'Ignores packets that came by way of the Internet' : 'Accepts packets that came by way of the Internet'),
+    overrideDutyCycle: (v) => (v ? 'Sends past the legal limit on airtime' : 'Keeps to the legal limit on airtime'),
+    txPower: (v) => (v ? `Transmit power ${v} dBm` : 'Transmit power: the most the region allows'),
+    hopLimit: (v) => `Its messages are passed on up to ${v} ${v === 1 ? 'time' : 'times'}`,
   },
   device: {
     nodeInfoBroadcastSecs: every('Name and hardware announced'),
+    tzdef: (v) => (v === TIMEZONE ? 'Clock on Norwegian time' : `Time zone ${v}`),
     role: (v) => {
       const note = roleNotes[v]
       return `Role ${title(Config.Config_DeviceConfig_Role[v])}${note ? `: ${note}` : ''}`
@@ -61,7 +65,8 @@ const labels: Labels = {
     gpsMode: (v) => `GPS ${title(Config.Config_PositionConfig_GpsMode[v]).toLowerCase()}`,
     positionBroadcastSmartEnabled: (v) => (v ? 'Position sent when the node moves' : 'Position sent on a fixed schedule'),
     positionBroadcastSecs: every('Position at least'),
-    fixedPosition: (v) => (v ? 'Fixed position: keeps reporting the position it has now' : 'Position follows the GPS'),
+    broadcastSmartMinimumIntervalSecs: every('Position at most'),
+    fixedPosition: (v) => (v ? 'Fixed position: reports one position, whatever the GPS says' : 'Position follows the GPS'),
   },
   telemetry: {
     deviceTelemetryEnabled: onOff('Battery voltage and uptime reports'),
@@ -131,16 +136,15 @@ export const describe = (settings: Settings): string[] => entries(settings).map(
 
 /** The settings a node has now, in the shape patches use, so the two can be compared field by field. */
 function current(snapshot: NodeSnapshot): { [S in keyof Settings]?: Fields } {
-  const { config, moduleConfig, channels } = snapshot
-  const byRole = (role: Channel.Channel_Role) =>
-    channels.filter((c) => c.role === role && c.settings).sort((a, b) => a.index - b.index).map((c) => c.settings!)
-  const primary = byRole(Channel.Channel_Role.PRIMARY)[0]
-  const secondary = byRole(Channel.Channel_Role.SECONDARY)
+  const { config, moduleConfig } = snapshot
+  const primary = channelsWith(snapshot, Channel.Channel_Role.PRIMARY)[0]
+  const secondary = channelsWith(snapshot, Channel.Channel_Role.SECONDARY)
   // A setting that applies to each secondary channel is met only when all of them have it.
   const shared = <T>(read: (s: Channel.ChannelSettings) => T) =>
     secondary.every((s) => same(read(s), read(secondary[0]))) && secondary.length > 0 ? read(secondary[0]) : undefined
-  // A channel without module settings does not send the position.
-  const precision = (s: Channel.ChannelSettings) => s.moduleSettings?.positionPrecision ?? 0
+  // Undefined for a channel without module settings: firmware 2.8 does not send the position on one,
+  // older firmware sent it in full, so "not shared" is written to it rather than taken as given.
+  const precision = (s: Channel.ChannelSettings) => s.moduleSettings?.positionPrecision
   return {
     device: config.device,
     position: config.position,
@@ -157,6 +161,16 @@ function current(snapshot: NodeSnapshot): { [S in keyof Settings]?: Fields } {
       positionPrecision: shared(precision),
     },
   }
+}
+
+/**
+ * Whether the node already has a setting. Power 0 asks for the most the region
+ * allows, and the firmware answers by writing that figure back into its
+ * settings (RadioInterface.cpp), so a node at the limit has what was asked for.
+ */
+function met(section: string, field: string, now: unknown, wanted: unknown): boolean {
+  if (section === 'lora' && field === 'txPower' && wanted === 0) return now === 0 || now === POWER_LIMIT_868
+  return same(now, wanted)
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -178,5 +192,5 @@ export interface ReviewLine {
 /** The lines for these settings, each marked with whether the node already has it. */
 export function review(settings: Settings, snapshot: NodeSnapshot): ReviewLine[] {
   const now = current(snapshot)
-  return entries(settings).map((e) => ({ text: e.text, changes: !same(now[e.section]?.[e.field], e.value) }))
+  return entries(settings).map((e) => ({ text: e.text, changes: !met(e.section, e.field, now[e.section]?.[e.field], e.value) }))
 }

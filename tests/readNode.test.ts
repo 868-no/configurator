@@ -37,7 +37,7 @@ describe('reading a node', () => {
     expect(snapshot.config.lora?.hopLimit).toBe(3)
     expect(snapshot.moduleConfig.telemetry?.deviceUpdateInterval).toBe(1800)
     expect(snapshot.channels).toHaveLength(8)
-    expect(snapshot.located).toBe(true)
+    expect(snapshot.position).toEqual({ latitudeI: 599_800_000, longitudeI: 106_700_000 })
   })
 
   it('ignores a completion that carries a different nonce', async () => {

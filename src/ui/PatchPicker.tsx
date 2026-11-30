@@ -1,7 +1,9 @@
+import { Config } from '@meshtastic/protobufs'
 import { useId, useState } from 'react'
 import type { Identity } from '../mesh/identity'
-import { sameNames, type Names } from '../mesh/names'
-import { CannotWrite, planFor } from '../mesh/plan'
+import type { Names } from '../mesh/names'
+import { coordinatesOf, formatCoordinates, validatePlace, type Place } from '../mesh/place'
+import { CannotWrite, changesFor, planFor, type KeyPair } from '../mesh/plan'
 import type { NodeSnapshot } from '../mesh/readNode'
 import { review } from '../patches/describe'
 import { applied, baseFor, choose, compose, isLegacy, options, steps, type Patch, type Settings, type Step } from '../patches/patches'
@@ -19,14 +21,20 @@ interface Props {
   /** What the node reported when it was connected. */
   snapshot: NodeSnapshot
   names: Names
+  /** Where a fixed node is mounted, as typed. Empty keeps the position the node has. */
+  place: Place
+  onPlace: (place: Place) => void
+  /** The keypair the node had before a factory reset, when it came back with another one. */
+  keys?: KeyPair
+  /** Reset the node to factory settings instead of writing: the settings are written when it is connected again. */
+  resetFirst: boolean
+  onResetFirst: (on: boolean) => void
   /** Ids of the chosen patches. */
   selected: ReadonlySet<string>
   onSelect: (selected: Set<string>) => void
   onWrite: (settings: Settings) => void
   /** Set while settings are being written. */
   writing?: Progress
-  /** Why the last write did not start. */
-  problem?: string
 }
 
 /**
@@ -61,6 +69,12 @@ export function PatchPicker(props: Props) {
 
   return (
     <section aria-labelledby="step-heading">
+      {isLegacy(props.identity.firmware) && (
+        <p className="notice info" role="status">
+          This node runs firmware older than 2.8. Update it if you can: newer firmware has the Narrow Fast preset built
+          in. Until then the same radio settings are set by hand, and the primary channel is named NarrowFast.
+        </p>
+      )}
       <ProgressChain steps={all} current={current} locked={writing !== undefined} onGo={setWanted} />
       {current.group ? (
         <>
@@ -177,20 +191,34 @@ function ProgressChain({ steps, current, locked, onGo }: { steps: Step[]; curren
   )
 }
 
-function Summary({ identity, snapshot, names, selected, onWrite, writing, problem }: Props) {
+function Summary({ identity, snapshot, names, place, onPlace, keys, resetFirst, onResetFirst, selected, onWrite, writing }: Props) {
   const base = baseFor(identity.firmware)
   const settings = compose(selected, base)
   const lines = review(settings, snapshot)
   const notes = [...new Set(applied(selected).flatMap((p) => p.note ?? []))]
-  const renamed = !sameNames(names, identity)
-  const changes = lines.filter((l) => l.changes).length + (renamed ? 1 : 0)
+  // A node that stays put can be told where it is. Typed coordinates count only for such a node.
+  const fixed = settings.position?.fixedPosition === true
+  const typed = fixed ? coordinatesOf(place) : undefined
+  const placeProblems = fixed ? validatePlace(place) : {}
+  // What writing changes besides the settings: the same facts the plan acts on.
+  const { back, renamed, remarked, unmessagable, moved } = changesFor(snapshot, settings, names, typed, keys)
+  // Lines shown beside the settings, and how many of them are changes.
+  const extra = (back ? 1 : 0) + (renamed ? 1 : 0) + (moved ? 1 : 0) + (unmessagable === undefined ? 0 : 1)
+  const changes = lines.filter((l) => l.changes).length + (back ? 1 : 0) + (renamed ? 1 : 0) + (moved ? 1 : 0) + (remarked ? 1 : 0)
+  const { lora, network, bluetooth } = snapshot.config
+  const connected = (network?.wifiEnabled && network.wifiSsid !== '') || network?.ethEnabled
+  // The firmware refuses MQTT of its own on hardware with neither Wi-Fi nor Ethernet.
+  const noNetwork = snapshot.metadata !== undefined && !snapshot.metadata.hasWifi && !snapshot.metadata.hasEthernet
 
   // Reasons the node cannot be written to at all, found before the user tries.
-  let blocked = problem
+  let blocked: string | undefined
   if (!base) blocked = 'This node did not report its firmware version, so the right radio settings for it are not known.'
-  else if (!blocked) {
+  else if (Object.keys(placeProblems).length > 0) blocked = 'Correct the position above, or empty both fields to leave it as it is.'
+  else if (settings.mqtt?.enabled && noNetwork) {
+    blocked = 'This node has neither Wi-Fi nor Ethernet, so it cannot reach the server itself and would refuse these settings. Go back and answer No to Internet access.'
+  } else {
     try {
-      planFor(snapshot, settings, names)
+      planFor(snapshot, settings, names, typed, keys)
     } catch (e) {
       if (!(e instanceof CannotWrite)) throw e
       blocked = e.message
@@ -202,29 +230,73 @@ function Summary({ identity, snapshot, names, selected, onWrite, writing, proble
       <h2 id="step-heading" className="ask">
         {changes === 0 ? 'This node is set up' : 'What will be set'}
       </h2>
-      {isLegacy(identity.firmware) && (
-        <p className="notice">
-          This node runs firmware older than 2.8, which does not have the Narrow Fast preset. The same radio settings are
-          set by hand instead, and the primary channel is named NarrowFast.
-        </p>
-      )}
       <p className="count">
         {changes === 0
           ? 'It already has every setting below. There is nothing to write.'
-          : `${changes} of ${lines.length + (renamed ? 1 : 0)} settings will change. The rest are already as they should be.`}
+          : `${changes} of ${lines.length + extra} settings will change. The rest are already as they should be.`}
       </p>
       <ul className="summary">
+        {back && <li className="changes">Keys put back as they were before the reset</li>}
         {renamed && <li className="changes">Name {names.shortName}, {names.longName}</li>}
+        {moved && <li className="changes">Position {formatCoordinates(moved)}</li>}
+        {unmessagable !== undefined && (
+          <li className={remarked ? 'changes' : 'same'}>{unmessagable ? 'Does not take direct messages' : 'Takes direct messages'}</li>
+        )}
         {lines.map((line) => (
           <li key={line.text} className={line.changes ? 'changes' : 'same'}>
             {line.text}
           </li>
         ))}
       </ul>
-      {settings.position?.fixedPosition && !snapshot.located && (
-        <p className="notice">
-          This node has no position yet, so it will have nothing to report. Give it one in the Meshtastic app, under
-          Position, either before or after writing.
+      {fixed && (
+        <fieldset className="place">
+          <legend>Where it is mounted</legend>
+          <p>
+            {snapshot.position
+              ? `The node has a position: ${formatCoordinates(snapshot.position)}. Leave the fields empty to keep it, or enter a new one.`
+              : 'This node has no position yet, so it has nothing to report. Enter where it is mounted, in decimal degrees.'}
+          </p>
+          {(['latitude', 'longitude'] as const).map((field) => (
+            <label key={field}>
+              <span>{field === 'latitude' ? 'Latitude' : 'Longitude'}</span>
+              <input
+                value={place[field]}
+                onChange={(e) => onPlace({ ...place, [field]: e.target.value })}
+                inputMode="decimal"
+                placeholder={field === 'latitude' ? '59.9139' : '10.7522'}
+                aria-invalid={placeProblems[field] !== undefined}
+                aria-describedby={`${field}-help`}
+                autoComplete="off"
+                disabled={writing !== undefined}
+              />
+              <small id={`${field}-help`} className={placeProblems[field] ? 'problem' : undefined}>
+                {placeProblems[field] ?? (field === 'latitude' ? 'North is positive.' : 'East is positive.')}
+              </small>
+            </label>
+          ))}
+          <p className="hint">
+            The node keeps the exact position. Others see it only as roughly as it is shared, and never when it is not
+            shared.
+          </p>
+        </fieldset>
+      )}
+      {settings.mqtt?.enabled && !noNetwork && !connected && (
+        <p className="notice info">
+          To reach the server, this node needs an Internet connection of its own, and none is set up on it. This tool
+          does not do that: enter the Wi-Fi name and password in the Meshtastic app, under Network.
+        </p>
+      )}
+      {lora?.txEnabled === false && (
+        <p className="notice info">
+          Transmitting is switched off on this node, so it only listens. That is left as it is. To let it send, turn
+          Transmit on in the Meshtastic app, under LoRa.
+        </p>
+      )}
+      {bluetooth?.enabled && bluetooth.mode === Config.Config_BluetoothConfig_PairingMode.FIXED_PIN && (
+        <p className="notice info">
+          Bluetooth on this node uses a fixed PIN{bluetooth.fixedPin === 123456 ? ', and it is the default one' : ''}.
+          Anyone within range who knows the PIN can change the node's settings. Consider a random PIN, or one of your
+          own, in the Meshtastic app under Bluetooth.
         </p>
       )}
       {notes.map((note) => (
@@ -237,17 +309,40 @@ function Summary({ identity, snapshot, names, selected, onWrite, writing, proble
           {blocked}
         </p>
       )}
+      <label className="reset">
+        <input
+          type="checkbox"
+          checked={resetFirst}
+          disabled={identity.keys !== 'pair' || writing !== undefined}
+          onChange={(e) => onResetFirst(e.target.checked)}
+        />
+        <span className="text">
+          <strong>Reset to factory settings first</strong>
+          <span>
+            For a node whose history you do not know: clears everything this tool does not set. It erases the list of
+            known nodes and favourites, Wi-Fi and Bluetooth settings (the Bluetooth PIN returns to the default), remote
+            admin keys, messages, and any hardware settings changed by hand. The name, the position and the keys are
+            put back when you connect the node again to write these settings. A node with a touchscreen comes back with
+            Bluetooth switched off: connect it with USB, or turn Bluetooth on again on its screen.
+          </span>
+          {identity.keys !== 'pair' && <span>Not available: this node did not hand over its private key, so it could not be put back.</span>}
+        </span>
+      </label>
       <div className="actions write">
-        <button className="primary" disabled={blocked !== undefined || changes === 0 || writing !== undefined} onClick={() => onWrite(settings)}>
-          Write to node
+        <button
+          className="primary"
+          disabled={blocked !== undefined || writing !== undefined || (changes === 0 && !resetFirst)}
+          onClick={() => onWrite(settings)}
+        >
+          {resetFirst ? 'Reset to factory settings' : 'Write to node'}
         </button>
         <p className="status" role="status">
-          {writing && `Writing: ${writing.label} (${Math.min(writing.done + 1, writing.total)} of ${writing.total})…`}
+          {writing && (writing.total === 1 ? `${writing.label}…` : `Writing: ${writing.label} (${Math.min(writing.done + 1, writing.total)} of ${writing.total})…`)}
         </p>
       </div>
       <p className="hint">
         Writing restarts the node. Its keys stay as they are{renamed ? '' : ', and so does its name'}. Your answers are remembered in
-        this browser for the next node.
+        this browser for the next node; names and positions are not.
       </p>
     </>
   )

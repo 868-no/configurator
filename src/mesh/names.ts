@@ -35,10 +35,16 @@ export const sameNames = (a: Names, b: Names) => a.longName === b.longName && a.
 
 /**
  * The User to send with set_owner: the node's own record with only the names
- * replaced. Everything else must go back unchanged, because the firmware also
- * applies is_licensed and is_unmessagable from the same message
- * (AdminModule.cpp, handleSetOwner).
+ * replaced, and whether it takes direct messages when that is given.
+ * Everything else must go back unchanged, because the firmware also applies
+ * is_licensed and is_unmessagable from the same message (AdminModule.cpp,
+ * handleSetOwner).
  */
-export function ownerWithNames(owner: Mesh.User, names: Names): Mesh.User {
-  return create(Mesh.UserSchema, { ...owner, longName: names.longName.trim(), shortName: names.shortName.trim() })
+export function ownerWithNames(owner: Mesh.User, names: Names, unmessagable?: boolean): Mesh.User {
+  return create(Mesh.UserSchema, {
+    ...owner,
+    longName: names.longName.trim(),
+    shortName: names.shortName.trim(),
+    ...(unmessagable === undefined ? {} : { isUnmessagable: unmessagable }),
+  })
 }
