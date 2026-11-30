@@ -5,7 +5,7 @@ This document describes the configuration changes the tool will make. Some are a
 
 ## Always apply
 
-Region EU_N_868 and preset Narrow Fast.
+Region EU_N_868 and preset Narrow Fast, with the frequency slot left to the region (slot 1, 869.442 MHz) and no frequency override.
 
 Enable "Ok to MQTT".
 
@@ -32,7 +32,7 @@ Channel list should look like this:
 
 Offer a toggle, disabled by default, to reset the node to factory settings before writing.
 
-Keep the node's short and long names and its keypair, and write them back. Its position too.
+Keep the node's short and long names and its keypair, and write them back. Its position too, if it is set up as a fixed node.
 
 The reset restarts the node, so the settings are written when the node is connected again.
 
@@ -40,7 +40,7 @@ Warn that a node with a touchscreen comes back with Bluetooth switched off.
 
 ## Special note about firmware 2.7.
 
-If the node is running firmware 2.7, then region EU_N_868 and preset Narrow Fast will not be available. Its settings must be manually replicated instead.
+If the node is running firmware 2.7, then region EU_N_868 and preset Narrow Fast will not be available. Its settings must be manually replicated instead, in region EU_868.
 
 LoRa settings:
     Use Preset: False
@@ -56,7 +56,7 @@ Primary channel must be explicitly named "NarrowFast".
 
 ### Yes
 
-Enable GPS and smart position, with a minimum interval of 15 minutes.
+Enable GPS and smart position, with a minimum interval of 15 minutes. Disable fixed location.
 
 Set nodeinfo broadcast interval to 6 hours, and position broadcast interval to 3 hours.
 
@@ -81,6 +81,8 @@ Set role to CLIENT.
 
 Set hop limit to 3.
 
+Rebroadcast mode: all.
+
 Mark the node as messagable (clear "unmessagable").
 
 ### In or on a building, or other structure
@@ -90,6 +92,8 @@ Only avaiable when "Does it move: No".
 Set role to CLIENT_BASE.
 
 Set hop limit to 3.
+
+Rebroadcast mode: all.
 
 Mark the node as unmessagable.
 
@@ -103,6 +107,8 @@ Set role to CLIENT_BASE.
 
 Set hop limit to 3.
 
+Rebroadcast mode: all.
+
 Mark the node as unmessagable.
 
 Note that the user should add their personal node as a favorite on this node afterwards.
@@ -114,6 +120,8 @@ Only avaiable when "Does it move: No".
 Set role to ROUTER.
 
 Set hop limit to 1.
+
+Rebroadcast mode: core port numbers only (the firmware sets this itself for a router).
 
 Mark the node as unmessagable.
 
@@ -185,7 +193,7 @@ Enable the MQTT module:
     Encryption: true
     Client proxy: false
 
-Note to the user that the node needs its own Internet connection (Wi-Fi or Ethernet), set up in the Meshtastic app. The tool does not set it up.
+Note to the user that the node needs its own Internet connection (Wi-Fi or Ethernet), set up in the Meshtastic app, unless one is already set up on it. The tool does not set it up.
 
 If the user has chosen to enable position sharing:
     Map reporting: true

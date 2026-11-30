@@ -75,7 +75,8 @@ Last updated 2026-11-30.
   shared. Either way not shared on the secondary channels.
 - **How is it powered?** Battery or constant supply: all telemetry off.
   Solar: voltage reporting every 3 hours, all other telemetry off.
-- **Does it have Internet access?** Asked only for a fixed node; a moving node
+- **Does it have Internet access?** Asked only for a fixed node whose
+  hardware has Wi-Fi or Ethernet; a moving node, or one without either,
   counts as "No". Yes: MQTT to `mqtt.868.no` (meshdev / large4cats) without
   TLS, with encryption and without the client proxy, root topic
   `msh/EU_868/NO/<region>`, uplink only on the primary channel, uplink and
@@ -145,6 +146,11 @@ Each of these is a choice Jim has not confirmed.
   of the owner record, so that record is now also sent when the mark changes,
   with the names as they are. It is worked out from the role when the
   messages are planned, not carried by a patch.
+- **Claude:** The rebroadcast mode follows the role, for the same reason as
+  the unmessagable mark: the firmware leaves a router passing on core
+  messages only and never undoes that when the role changes. A router keeps
+  that mode; every other role is set to pass on everything. Not confirmed by
+  Jim.
 - **Jim:** Left alone: Client Mute (the user can choose it later), range
   test (no longer in the firmware by default), neighbour info, and favourites
   (a node not in the node database cannot be made a favourite).
@@ -208,6 +214,12 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
   through a phone is not set up as a gateway.
 - **Claude:** A node cannot be disconnected or renamed while it is being
   written to.
+- **Claude:** Messages are addressed to the number the node has at that
+  moment. A brand-new node has no region and no keypair; given its first
+  region it makes its keypair and takes the number that follows from it, in
+  the middle of the write. The step that does this is sent again to the new
+  number once the node has said what it is (found on real hardware: the
+  deployed tool could not set up a brand-new node at all).
 - **Claude:** Checking the result is done by connecting the node again: the
   summary marks each setting as already set or about to change, so after a
   successful write nothing is left to change.
@@ -221,7 +233,7 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
   again and write. The names, the position and the keypair are held in memory
   (never stored) and belong to that node, recognised by its hardware id where
   it reports one, since firmware 2.8 derives the node number from the public
-  key; on the next connection the
+  key, and several nodes can be held at once; on the next connection the
   names and position are filled in, and the keypair is written back only if
   the node came back with another one. That is the one case where the
   security section is sent.
@@ -247,7 +259,9 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
   and the panels no longer blur what is behind them.
 - **Jim:** The questions are a wizard: one at a time, with progress shown as a
   graphic above the question, and answered steps clickable.
-- **Claude:** Picking an answer moves to the next question. The summary is the
+- **Claude:** Picking an answer moves to the next question, except where the
+  step has more to fill in (the precision slider, and the coordinates of a
+  fixed node): there Next moves on. The new question is given the focus. The summary is the
   last step and is reachable only when every question is answered. There is
   no per-question "leave as it is"; "Start over" clears all answers.
 - **Jim:** Each answer has a description and a tiny graphic.
@@ -291,7 +305,8 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
   own read, plan and write code driven from Node (several configurations,
   each confirmed message by message and still in place after the node
   restarted, coordinates included; a factory reset followed by a write, which
-  also changed the region; keys and name as expected each time). Not yet
+  also changed the region; a brand-new node with no region or keypair; keys
+  and name as expected each time). Not yet
   tried on real hardware: the browser's Web Serial and Web Bluetooth layers,
   and firmware 2.7.
 - A node changed from fixed to moving keeps its old coordinates until its GPS
