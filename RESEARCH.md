@@ -272,10 +272,26 @@ Source: firmware `src/BluetoothCommon.h`; the same constants appear in both web 
 - Detect `security.is_managed` and explain that writes are blocked.
 - Feature-detect `navigator.serial` and `navigator.bluetooth` and say which browsers work.
 
+## Found on real hardware
+
+ThinkNode M9, firmware 2.8.2, USB serial (CH340), 2026-11-30. Each point was then confirmed in the firmware source.
+
+- A config read takes about 0.3 s. Each admin message is confirmed in 30 to 70 ms; the node is readable again about 13 s after `commit_edit_settings`.
+- `lora.tx_power` 0 comes back as the region's limit (27 in the 868 MHz regions): `RadioInterface.cpp` writes the resolved power back into the config.
+- Telemetry intervals are raised at start to a minimum that depends on the role: 12 hours for Router and Router Late, 30 minutes otherwise. The minimum is set upstream.
+- A change of role runs `installRoleDefaults`: for Router it resets the position and module intervals, sets the rebroadcast mode to core port numbers only and marks the owner as not taking direct messages. Sections sent after the device section win, which is the order the plan uses. Nothing clears the owner flag when the role changes again.
+- `factory_reset_config` removes the saved settings, channels, owner record and node database and installs defaults, keeping the private key when Bluetooth bonds are not erased, then restarts the node. `factory_reset_device` also erases the bonds and the key. On the M9 the config reset was confirmed in about 0.6 s and the node was readable again 11 s later, with the same node number and keypair, the default name ("Meshtastic 2a09"), no region and no position. Nodes with a touchscreen (T-Deck, ThinkNode M9 with TFT and others) default to Bluetooth off (`installDefaultConfig`), so after a reset they cannot be reached over Bluetooth until it is turned on at the screen.
+- Opening the port with DTR and RTS asserted did not restart the node (its reboot count only went up after a commit or a reset).
+- The node number is derived from the public key (`NodeDB::createNewIdentity`, crc32 of the key), so a node with a new keypair has a new number. A `set_config` for the security section that carries both keys takes them as they are; the number follows at the next start. `MyNodeInfo.device_id` (16 bytes on the M9) does not change.
+- Every admin message takes effect in memory as it arrives, inside a transaction too; only the save and the restart wait for the commit. A transaction left idle for 60 seconds is committed, without a restart, by the next admin message (`expireStaleEditTransaction`).
+- MQTT that is enabled and not proxied through a client is refused with `BAD_REQUEST` on hardware built without networking (`MQTT::isValidConfig`).
+- `set_fixed_position` stores the coordinates, turns `fixed_position` on and sends the position at once. It works inside an edit transaction.
+- A position finer than 15 bits is lowered to 15 on a channel with a public key (`PositionPrecision.h`), when the channel is set and when a position is sent. The map report accepts 12 to 15 bits and uses 14 for anything else (`MQTT.cpp`).
+
 ## Not verified
 
 - PIN pairing through Web Bluetooth on Linux and Windows, and whether Chrome on Linux still needs a flag. The Web Bluetooth status page marks on-demand pairing as supported only on Android and macOS.
-- Whether nRF52 boards need DTR asserted, and whether toggling DTR/RTS resets classic ESP32 boards.
+- Whether nRF52 boards need DTR asserted, and whether toggling DTR/RTS resets classic ESP32 boards. (An ESP32-S3 behind a CH340 was not reset by opening the port from Linux; see above.)
 - How the `main` client's engine paces heartbeats and handles reconnection; that code is in the external Kotlin `meshtastic-sdk`, which was only partly read.
 - The verbatim comments on `ToRadio` and `DeviceMetadata` in `mesh.proto`; those field lists come from a summary.
 - Reconnect-after-reboot logic in the v2.7.2 web client.
