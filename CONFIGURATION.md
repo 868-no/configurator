@@ -161,6 +161,9 @@ Disable all telemetry.
 Only show this question if the node is in a fixed position.
 If it is NOT in a fixed position, treat this question as answered "No".
 
+Only show this question if the node's hardware has Wi-Fi or Ethernet.
+If it has neither, treat this question as answered "No", and tell the user so.
+
 ### Yes
 
 Enable uplink on the default channel. Disable downlink on it.
@@ -183,8 +186,6 @@ Enable the MQTT module:
     Client proxy: false
 
 Note to the user that the node needs its own Internet connection (Wi-Fi or Ethernet), set up in the Meshtastic app. The tool does not set it up.
-
-A node whose hardware has neither Wi-Fi nor Ethernet cannot answer Yes: the firmware refuses these settings.
 
 If the user has chosen to enable position sharing:
     Map reporting: true

@@ -6,7 +6,7 @@ import { coordinatesOf, formatCoordinates, validatePlace, type Place } from '../
 import { CannotWrite, changesFor, planFor, type KeyPair } from '../mesh/plan'
 import type { NodeSnapshot } from '../mesh/readNode'
 import { review } from '../patches/describe'
-import { applied, baseFor, choose, compose, isLegacy, options, steps, type Patch, type Settings, type Step } from '../patches/patches'
+import { applied, baseFor, choose, compose, fitted, isLegacy, options, steps, type Hardware, type Patch, type Settings, type Step } from '../patches/patches'
 import { Graphic } from './Graphic'
 
 /** How far a write has come. */
@@ -43,8 +43,11 @@ interface Props {
  * node it opens on the summary.
  */
 export function PatchPicker(props: Props) {
-  const { selected, onSelect, writing } = props
-  const all = steps(selected)
+  const { onSelect, writing } = props
+  // A node that cannot do what a question is about is not asked it: the answers count as fitted to its hardware.
+  const hardware = hardwareOf(props.snapshot)
+  const selected = fitted(props.selected, hardware)
+  const all = steps(selected, hardware)
   // Where the user asked to be. Ignored once that step is gone or out of reach.
   const [wanted, setWanted] = useState<string>()
   const sliderId = useId()
@@ -52,14 +55,15 @@ export function PatchPicker(props: Props) {
   const index = all.indexOf(current)
 
   const pick = (patch: Patch) => {
-    const next = choose(selected, patch)
+    // The answers as given are what is kept and remembered, not their fitted form.
+    const next = choose(props.selected, patch)
     onSelect(next)
-    const after = steps(next)
+    const after = steps(fitted(next, hardware), hardware)
     setWanted(after[after.findIndex((s) => s.id === patch.group) + 1].id)
   }
   // Answers without moving on: for an answer that still has something to adjust.
   const stay = (patch: Patch) => {
-    onSelect(choose(selected, patch))
+    onSelect(choose(props.selected, patch))
     setWanted(patch.group)
   }
   const offered = current.group ? options(current.group, selected) : []
@@ -130,7 +134,7 @@ export function PatchPicker(props: Props) {
           </ul>
         </>
       ) : (
-        <Summary {...props} />
+        <Summary {...props} selected={selected} />
       )}
       <div className="actions steps-nav">
         {index > 0 && (
@@ -154,6 +158,12 @@ export function PatchPicker(props: Props) {
       </div>
     </section>
   )
+}
+
+/** What the node's hardware can do. A node that did not say is taken to be capable. */
+function hardwareOf(snapshot: NodeSnapshot): Hardware {
+  const { metadata } = snapshot
+  return { network: metadata === undefined || metadata.hasWifi || metadata.hasEthernet }
 }
 
 /** The steps as a chain of nodes: answered ones show their answer and can be returned to. */
@@ -207,16 +217,13 @@ function Summary({ identity, snapshot, names, place, onPlace, keys, resetFirst, 
   const changes = lines.filter((l) => l.changes).length + (back ? 1 : 0) + (renamed ? 1 : 0) + (moved ? 1 : 0) + (remarked ? 1 : 0)
   const { lora, network, bluetooth } = snapshot.config
   const connected = (network?.wifiEnabled && network.wifiSsid !== '') || network?.ethEnabled
-  // The firmware refuses MQTT of its own on hardware with neither Wi-Fi nor Ethernet.
-  const noNetwork = snapshot.metadata !== undefined && !snapshot.metadata.hasWifi && !snapshot.metadata.hasEthernet
+  const noNetwork = !hardwareOf(snapshot).network
 
   // Reasons the node cannot be written to at all, found before the user tries.
   let blocked: string | undefined
   if (!base) blocked = 'This node did not report its firmware version, so the right radio settings for it are not known.'
   else if (Object.keys(placeProblems).length > 0) blocked = 'Correct the position above, or empty both fields to leave it as it is.'
-  else if (settings.mqtt?.enabled && noNetwork) {
-    blocked = 'This node has neither Wi-Fi nor Ethernet, so it cannot reach the server itself and would refuse these settings. Go back and answer No to Internet access.'
-  } else {
+  else {
     try {
       planFor(snapshot, settings, names, typed, keys)
     } catch (e) {
@@ -280,7 +287,13 @@ function Summary({ identity, snapshot, names, place, onPlace, keys, resetFirst, 
           </p>
         </fieldset>
       )}
-      {settings.mqtt?.enabled && !noNetwork && !connected && (
+      {noNetwork && fixed && (
+        <p className="notice info">
+          This node has neither Wi-Fi nor Ethernet, so it was not asked about Internet access: it is set up to talk
+          over radio only.
+        </p>
+      )}
+      {settings.mqtt?.enabled && !connected && (
         <p className="notice info">
           To reach the server, this node needs an Internet connection of its own, and none is set up on it. This tool
           does not do that: enter the Wi-Fi name and password in the Meshtastic app, under Network.

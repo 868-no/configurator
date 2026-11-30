@@ -196,10 +196,15 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
   firmware applies other fields from the same message.
 - **Claude:** A node in managed mode is not written to: the firmware silently
   ignores local admin messages there.
-- **Claude:** A node whose hardware has neither Wi-Fi nor Ethernet is not
-  offered a write with Internet access "Yes": the firmware refuses MQTT that
-  is not proxied through a client on such hardware, and it would do so as the
-  last message of the write.
+- **Jim:** A node whose hardware has neither Wi-Fi nor Ethernet (the node
+  says so in its metadata) is not asked about Internet access: the answer is
+  "No". **Claude:** such a node could use MQTT through a connected phone
+  (client proxy), but the tool sets the client proxy off, and the firmware
+  refuses MQTT without it on hardware with no network. Answers remembered
+  from another node are kept for the next one; they just do not count for
+  this one, and the summary says the question was skipped.
+- **Jim:** No portable MQTT gateways: a node that could only be online
+  through a phone is not set up as a gateway.
 - **Claude:** A node cannot be disconnected or renamed while it is being
   written to.
 - **Claude:** Checking the result is done by connecting the node again: the

@@ -41,6 +41,15 @@ export type GraphicName =
   | 'plug' | 'battery' | 'solar' | 'online' | 'offline' | 'shared' | 'hidden'
   | 'north' | 'mid' | 'west' | 'east' | 'south'
 
+/** What a node's hardware can do, where that settles a question without asking it. */
+export interface Hardware {
+  /** It has Wi-Fi or Ethernet, so it can reach a server itself. */
+  network: boolean
+}
+
+/** A node about which nothing rules a question out. */
+const CAPABLE: Hardware = { network: true }
+
 /**
  * A question put to the user. At most one of its patches applies; while it is
  * unanswered, that part of the node is left alone.
@@ -52,6 +61,11 @@ export interface Group {
   short: string
   /** Only asked while this patch is chosen. */
   when?: Patch['id']
+  /**
+   * Only asked of a node whose hardware can do this. For a node that cannot,
+   * the question is skipped and `otherwise` is its answer.
+   */
+  needs?: { hardware: keyof Hardware; otherwise: Patch['id'] }
   /** Shown under the question: what the choice is about. */
   help?: string
   /**
@@ -106,7 +120,14 @@ export const groups: Group[] = [
     },
   },
   { id: 'power', question: 'How is it powered?', short: 'Power' },
-  { id: 'internet', question: 'Does it have Internet access?', short: 'Internet', when: 'move-no' },
+  {
+    id: 'internet',
+    question: 'Does it have Internet access?',
+    short: 'Internet',
+    when: 'move-no',
+    // Without a network of its own a node cannot be a gateway as set up here: the firmware refuses it.
+    needs: { hardware: 'network', otherwise: 'internet-no' },
+  },
   { id: 'region', question: 'Which part of the country is it in?', short: 'Region', when: 'internet-yes' },
 ]
 
@@ -402,8 +423,23 @@ export function options(group: Group, selected: ReadonlySet<string>): Patch[] {
 }
 
 /** The questions to ask, given the answers so far: those with something to choose from. */
-export function askedGroups(selected: ReadonlySet<string>): Group[] {
-  return groups.filter((g) => options(g, selected).length > 0)
+export function askedGroups(selected: ReadonlySet<string>, hardware: Hardware = CAPABLE): Group[] {
+  return groups.filter((g) => !ruledOut(g, hardware) && options(g, selected).length > 0)
+}
+
+const ruledOut = (group: Group, hardware: Hardware) => group.needs !== undefined && !hardware[group.needs.hardware]
+
+/**
+ * The answers as they count for a node with this hardware: an answer to a
+ * question the hardware rules out is set aside, with what depended on it, and
+ * the question's fallback answer takes its place. The answers themselves are
+ * left as they are, so the next node, which may be able to, is asked nothing again.
+ */
+export function fitted(selected: ReadonlySet<string>, hardware: Hardware): Set<string> {
+  const out = groups.filter((g) => ruledOut(g, hardware))
+  const kept = prune(new Set(patches.filter((p) => selected.has(p.id) && !out.some((g) => g.id === p.group)).map((p) => p.id)))
+  for (const group of out) kept.add(group.needs!.otherwise)
+  return kept
 }
 
 /** One stop in the wizard: a question, or the summary at the end. */
@@ -420,9 +456,9 @@ export interface Step {
 const SUMMARY = 'summary'
 
 /** The wizard's steps, given the answers so far. Answers can add or remove later questions. */
-export function steps(selected: ReadonlySet<string>): Step[] {
+export function steps(selected: ReadonlySet<string>, hardware: Hardware = CAPABLE): Step[] {
   let open = true
-  const questions = askedGroups(selected).map((group): Step => {
+  const questions = askedGroups(selected, hardware).map((group): Step => {
     const answer = options(group, selected).find((p) => selected.has(p.id))
     const step = { id: group.id, label: group.short, group, answer, open }
     open &&= answer !== undefined

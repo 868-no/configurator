@@ -1,6 +1,6 @@
 import { describe as suite, expect, it } from 'vitest'
 import { describe } from '../src/patches/describe'
-import { applied, askedGroups, baseFor, canCombine, choose, clearGroup, compose, groups, isLegacy, options, patches, precisions, regions, restore, steps } from '../src/patches/patches'
+import { applied, askedGroups, baseFor, canCombine, choose, clearGroup, compose, fitted, groups, isLegacy, options, patches, precisions, regions, restore, steps } from '../src/patches/patches'
 
 const fields = (settings: object) =>
   Object.entries(settings as Record<string, object | undefined>).flatMap(([section, values]) => Object.keys(values ?? {}).map((f) => `${section}.${f}`))
@@ -67,6 +67,24 @@ suite('patches', () => {
     expect(ids(answer('move-no'))).toEqual(['move', 'place', 'share', 'power', 'internet'])
     expect(ids(answer('move-no', 'internet-no'))).toEqual(['move', 'place', 'share', 'power', 'internet'])
     expect(ids(answer('move-no', 'internet-yes'))).toEqual(['move', 'place', 'share', 'power', 'internet', 'region'])
+  })
+
+  it('skip the question about Internet access for hardware with no network, and count it as No', () => {
+    const bare = { network: false }
+    const able = { network: true }
+    const online = answer('move-no', 'place-tower', 'share-14', 'power-solar', 'internet-yes', 'region-3')
+    expect(askedGroups(online, able).map((g) => g.id)).toEqual(['move', 'place', 'share', 'power', 'internet', 'region'])
+    // The answer about Internet access and the region that followed from it are set aside, not lost.
+    const fit = fitted(online, bare)
+    expect([...fit].sort()).toEqual(['internet-no', 'move-no', 'place-tower', 'power-solar', 'share-14'])
+    expect([...online]).toContain('internet-yes')
+    expect(askedGroups(fit, bare).map((g) => g.id)).toEqual(['move', 'place', 'share', 'power'])
+    expect(steps(fit, bare).map((s) => s.id)).toEqual(['move', 'place', 'share', 'power', 'summary'])
+    expect(steps(fit, bare).at(-1)?.open).toBe(true)
+    expect(compose(fit).mqtt).toEqual({ enabled: false, mapReportingEnabled: false })
+    // Hardware that can is left exactly as answered.
+    expect([...fitted(online, able)].sort()).toEqual([...online].sort())
+    for (const g of groups) if (g.needs) expect(byId(g.needs.otherwise).group).toBe(g.id)
   })
 
   it('offer only the locations that fit whether the node moves', () => {

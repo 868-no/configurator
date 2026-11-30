@@ -199,16 +199,26 @@ it('offers a factory reset as a tick box that is off, and says what it erases an
   expect(picker(blind, done)).toContain('did not hand over its private key')
 })
 
-it('does not offer to write Internet access to hardware that has no network of its own', async () => {
+it('does not ask a node without Wi-Fi or Ethernet about Internet access, and sets it up without', async () => {
   const online = ['move-no', 'place-building', 'share-13', 'power-solar', 'internet-yes', 'region-3']
   resetDemo({ hasWifi: false })
   const bare = await node()
   resetDemo()
+  // Answers remembered from a node that was online: this one is taken as offline, and says why.
   const html = picker(bare, online)
-  expect(html).toContain('This node has neither Wi-Fi nor Ethernet')
-  expect(html).toContain('<button class="primary" disabled')
-  expect(html).not.toContain('needs an Internet connection of its own')
-  expect(picker(bare, done)).not.toContain('neither Wi-Fi nor Ethernet')
+  const labels = [...html.matchAll(/<span class="label">([^<]+)</g)].map((m) => m[1])
+  expect(labels).toEqual(['Movement', 'Location', 'Sharing', 'Power', 'Summary'])
+  expect(html).toContain('What will be set')
+  expect(html).toContain('it was not asked about Internet access')
+  expect(html).toContain('Internet gateway (MQTT) off')
+  expect(html).toContain('Reports to the map off')
+  expect(html).not.toContain('Topic msh/EU_868')
+  expect(html).not.toContain('<button class="primary" disabled')
+  // The question is not waited for either: with the others answered, the summary is next.
+  expect(picker(bare, ['move-no', 'place-building', 'share-13', 'power-solar'])).toContain('What will be set')
+  // A node with a network is asked as before, and a moving node gets no note about it.
+  expect(picker(await node(), ['move-no', 'place-building', 'share-13', 'power-solar'])).toContain('Does it have Internet access?')
+  expect(picker(bare, ['move-yes', 'place-person', 'share-no', 'power-battery'])).not.toContain('not asked about Internet access')
 })
 
 it('shows a new name as pending, next to the name still on the node', async () => {
