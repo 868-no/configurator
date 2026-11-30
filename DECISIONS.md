@@ -93,6 +93,15 @@ Each of these is a choice Jim has not confirmed.
   so Internet "Yes" alone does not get a node online that has no network.
 - **Unknown firmware version:** the node is not written to.
 - **Favourites:** the notes are shown as text; the app sets no favourites.
+- **Jim:** Every answer to a question sets what the opposite answer sets, so
+  a node does not keep what an earlier answer gave it: a fixed node gets GPS
+  and sending on movement turned off, a solar node gets all telemetry but
+  voltage turned off, and an online node gets downlink on the primary channel
+  turned off. An online node also gets MQTT without TLS, with encryption, and
+  without the client proxy. **Claude:** a test holds every question to this;
+  follow-up settings that only mean something under one answer (the server's
+  address and login, the telemetry interval) are the exceptions. GPS is set
+  to "disabled", not "not present". `CONFIGURATION.md` was updated to match.
 - **Jim:** A question about sharing the node's approximate position, after
   the one about where it is: Yes with a slider of Meshtastic's own precision
   steps, set on the primary channel; No with an explanation of what sharing is
@@ -112,9 +121,10 @@ Each of these is a choice Jim has not confirmed.
   shared on another channel before.
 - **Claude:** The map settings follow from two answers (online, and sharing),
   so they are worked out when the answers are merged (`together` in
-  `patches.ts`), not carried by a patch. Online and not sharing turns map
-  reporting off. Offline leaves the map settings alone: nothing reaches the
-  map without the gateway.
+  `patches.ts`), not carried by a patch. Every other combination turns map
+  reporting off: not sharing must keep a node off the map, and an offline
+  node would otherwise keep an old map setting that comes back to life if its
+  gateway is switched on by hand later (seen on real hardware).
 
 ## Writing to a node
 
@@ -189,8 +199,13 @@ Verified in the firmware source (`src/modules/AdminModule.cpp`, v2.8.2).
 
 ## Open
 
-- Nothing has been tried on real hardware: USB, Bluetooth and writing are
-  tested against the simulated node only.
+- Real hardware, 2026-11-30: reading, writing and reading back were run
+  against a ThinkNode M9 on firmware 2.8.2 over USB serial, with the app's
+  own read, plan and write code driven from Node (five configurations, each
+  confirmed message by message and still in place after the node restarted;
+  keys and name untouched). Not yet tried on real hardware: the browser's Web
+  Serial and Web Bluetooth layers, firmware 2.7, and a node that changes
+  region.
 - The repository is not on GitHub yet, and DNS for `config.868.no` is not set.
 - No way to enter coordinates for a fixed node that has no position.
 - No Wi-Fi setup for nodes that should be online.

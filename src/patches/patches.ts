@@ -224,11 +224,17 @@ export const patches: Patch[] = [
     id: 'move-no',
     group: 'move',
     name: 'No',
-    description: 'Mounted in one place. Keeps the position it has now and reports it twice a day.',
+    description: 'Mounted in one place. Keeps the position it has now and reports it twice a day, with its GPS off.',
     graphic: 'still',
     settings: {
       device: { nodeInfoBroadcastSecs: 12 * HOUR },
-      position: { fixedPosition: true, positionBroadcastSecs: 12 * HOUR },
+      // The GPS and sending on movement are what the other answer turns on: a node that stays put needs neither.
+      position: {
+        gpsMode: Config.Config_PositionConfig_GpsMode.DISABLED,
+        positionBroadcastSmartEnabled: false,
+        positionBroadcastSecs: 12 * HOUR,
+        fixedPosition: true,
+      },
     },
   },
 
@@ -313,7 +319,8 @@ export const patches: Patch[] = [
     name: 'Solar',
     description: 'A panel keeps its battery charged. Reports its battery voltage every 3 hours, so a dark spell shows up in time.',
     graphic: 'solar',
-    settings: { telemetry: { deviceTelemetryEnabled: true, deviceUpdateInterval: 3 * HOUR } },
+    // Voltage only: the readings the other answers turn off are turned off here too.
+    settings: { telemetry: { ...noTelemetry.telemetry, deviceTelemetryEnabled: true, deviceUpdateInterval: 3 * HOUR } },
   },
 
   {
@@ -323,8 +330,19 @@ export const patches: Patch[] = [
     description: 'Passes traffic between the mesh and the 868.no server, which also feeds the map.',
     graphic: 'online',
     settings: {
-      mqtt: { enabled: true, address: 'mqtt.868.no', username: 'meshdev', password: 'large4cats' },
-      primaryChannel: { uplinkEnabled: true },
+      mqtt: {
+        enabled: true,
+        address: 'mqtt.868.no',
+        username: 'meshdev',
+        password: 'large4cats',
+        // The server does not use TLS. Packets go to it encrypted, as they are on the mesh, over
+        // the node's own network connection and not by way of a phone.
+        tlsEnabled: false,
+        encryptionEnabled: true,
+        proxyToClientEnabled: false,
+      },
+      // Uplink only on the primary channel: nothing from the server is sent out on it.
+      primaryChannel: { uplinkEnabled: true, downlinkEnabled: false },
       secondaryChannels: { uplinkEnabled: true, downlinkEnabled: true },
     },
   },
@@ -439,14 +457,17 @@ export function canCombine(a: Patch, b: Patch): boolean {
  * Settings that follow from two answers together, so no single patch can carry
  * them: a node that is online and shares its position also reports it to the
  * map, as roughly as it shares it on the mesh and once an hour (the shortest
- * the firmware allows). A node that is online and does not share is kept off
- * the map. Without Internet access nothing reaches the map either way, so its
- * map settings are left alone.
+ * the firmware allows). In every other case map reporting is turned off: a
+ * node that does not share must not appear there, and one without Internet
+ * access would otherwise keep an old map setting that comes back to life if
+ * its gateway is switched on by hand later. Until both questions are
+ * answered, the map settings are left alone.
  */
 function together(settings: Settings): Settings {
   const bits = settings.primaryChannel?.positionPrecision
-  if (!settings.mqtt?.enabled || bits === undefined) return {}
-  if (bits === 0) return { mqtt: { mapReportingEnabled: false } }
+  const online = settings.mqtt?.enabled
+  if (bits === undefined || online === undefined) return {}
+  if (!online || bits === 0) return { mqtt: { mapReportingEnabled: false } }
   return {
     mqtt: { mapReportingEnabled: true },
     mapReport: { shouldReportLocation: true, positionPrecision: bits, publishIntervalSecs: HOUR },

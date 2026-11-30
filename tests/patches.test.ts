@@ -102,6 +102,9 @@ suite('patches', () => {
       address: 'mqtt.868.no',
       username: 'meshdev',
       password: 'large4cats',
+      tlsEnabled: false,
+      encryptionEnabled: true,
+      proxyToClientEnabled: false,
       root: 'msh/EU_868/NO/Østlandet',
     })
     const moving = choose(fixed, byId('move-yes'))
@@ -158,20 +161,30 @@ suite('patches', () => {
     })
     expect(byId('move-no').settings).toEqual({
       device: { nodeInfoBroadcastSecs: 43200 },
-      position: { fixedPosition: true, positionBroadcastSecs: 43200 },
+      position: { gpsMode: 0, positionBroadcastSmartEnabled: false, positionBroadcastSecs: 43200, fixedPosition: true },
     })
     for (const id of ['power-mains', 'power-battery']) {
       const telemetry = byId(id).settings.telemetry!
       expect(Object.keys(telemetry).length).toBe(5)
       expect(Object.values(telemetry).every((v) => v === false)).toBe(true)
     }
-    expect(byId('power-solar').settings).toEqual({ telemetry: { deviceTelemetryEnabled: true, deviceUpdateInterval: 10800 } })
+    expect(byId('power-solar').settings).toEqual({
+      telemetry: {
+        deviceTelemetryEnabled: true,
+        deviceUpdateInterval: 10800,
+        environmentMeasurementEnabled: false,
+        airQualityEnabled: false,
+        powerMeasurementEnabled: false,
+        healthMeasurementEnabled: false,
+      },
+    })
     const roles = ['place-person', 'place-building', 'place-vehicle', 'place-tower'].map((id) => byId(id).settings.device?.role)
     expect(roles).toEqual([0, 12, 12, 2]) // CLIENT, CLIENT_BASE, CLIENT_BASE, ROUTER
     expect(byId('place-person').note).toBeUndefined()
     expect(byId('place-building').note).toBe(byId('place-vehicle').note)
     expect(byId('place-tower').note).toContain('neighbouring routers')
-    expect(byId('internet-yes').settings.primaryChannel).toEqual({ uplinkEnabled: true })
+    expect(byId('internet-yes').settings.primaryChannel).toEqual({ uplinkEnabled: true, downlinkEnabled: false })
+    expect(byId('internet-yes').settings.mqtt).toMatchObject({ tlsEnabled: false, encryptionEnabled: true, proxyToClientEnabled: false })
     expect(byId('internet-yes').settings.secondaryChannels).toEqual({ uplinkEnabled: true, downlinkEnabled: true })
   })
 
@@ -215,10 +228,26 @@ suite('patches', () => {
     expect(kept.mapReport).toBeUndefined()
     expect(describe(kept)).toContain('Position not shared on the primary channel')
 
-    // Without Internet access, or before the sharing question is answered, the map settings are left alone.
-    for (const selected of [answer('move-no', 'internet-no', 'share-15'), answer('move-yes', 'share-15'), answer(...online)]) {
-      expect(compose(selected).mqtt).not.toHaveProperty('mapReportingEnabled')
+    // Without Internet access nothing reaches the map, and an old map setting must not outlive the answer.
+    for (const selected of [answer('move-no', 'internet-no', 'share-15'), answer('move-yes', 'share-15'), answer('move-yes', 'share-no')]) {
+      expect(compose(selected).mqtt).toEqual({ enabled: false, mapReportingEnabled: false })
       expect(compose(selected).mapReport).toBeUndefined()
+    }
+    // Until both questions are answered, the map settings are left alone.
+    for (const selected of [answer(...online), answer('share-15'), answer('share-no')]) {
+      expect(compose(selected).mqtt ?? {}).not.toHaveProperty('mapReportingEnabled')
+      expect(compose(selected).mapReport).toBeUndefined()
+    }
+  })
+
+  it('set, in every answer to a question, each setting that any of its answers sets', () => {
+    // Otherwise a node keeps what an earlier answer gave it when the opposite one is chosen later.
+    // Follow-up settings that only mean something under one answer are the exceptions.
+    const onlyUnderOneAnswer = ['telemetry.deviceUpdateInterval', 'mqtt.address', 'mqtt.username', 'mqtt.password', 'mqtt.tlsEnabled', 'mqtt.encryptionEnabled', 'mqtt.proxyToClientEnabled']
+    for (const group of groups) {
+      const answers = patches.filter((p) => p.group === group.id)
+      const all = [...new Set(answers.flatMap((p) => fields(p.settings)))].filter((f) => !onlyUnderOneAnswer.includes(f))
+      for (const p of answers) expect(all.filter((f) => !fields(p.settings).includes(f)), p.id).toEqual([])
     }
   })
 

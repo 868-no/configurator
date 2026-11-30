@@ -77,6 +77,9 @@ const labels: Labels = {
     username: (v) => `Login ${v}`,
     password: () => 'Password: the public Meshtastic default',
     root: (v) => `Topic ${v}`,
+    tlsEnabled: (v) => (v ? 'Connects to the server with TLS' : 'Connects to the server without TLS'),
+    encryptionEnabled: (v) => (v ? 'Packets go to the server encrypted' : 'Packets go to the server decrypted'),
+    proxyToClientEnabled: (v) => (v ? 'Reaches the server through a connected phone' : 'Reaches the server over its own network connection'),
     mapReportingEnabled: onOff('Reports to the map'),
   },
   mapReport: {

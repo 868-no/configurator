@@ -45,6 +45,8 @@ Set nodeinfo and position broadcast intervals to 3 hours.
 
 Enable fixed location.
 
+Disable GPS and smart position.
+
 Set nodeinfo a position broadcast intervals to 12 hours.
 
 
@@ -104,6 +106,8 @@ Disable all telemetry.
 
 Enable voltage reporting, 3 hour interval.
 
+Disable all other telemetry.
+
 ### Constant supply
 
 Disable all telemetry.
@@ -116,7 +120,7 @@ If it is NOT in a fixed position, treat this question as answered "No".
 
 ### Yes
 
-Enable uplink on the default channel.
+Enable uplink on the default channel. Disable downlink on it.
 Enable uplink and downlink on all secondary channels.
 
 Ask the user for their region:
@@ -131,6 +135,9 @@ Enable the MQTT module:
     Username: meshdev
     Password: large4cats
     Root topic: msh/EU_868/NO/<region>
+    TLS: false
+    Encryption: true
+    Client proxy: false
 
 If the user has chosen to enable position sharing:
     Map reporting: true
