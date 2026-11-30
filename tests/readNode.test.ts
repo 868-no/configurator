@@ -19,6 +19,37 @@ const silent = (): Transport => ({
 })
 
 describe('reading a node', () => {
+  it('does not start counting silence until the request is sent, and leaves the transport alone once it is done', async () => {
+    vi.useFakeTimers()
+    try {
+      // A first write over Bluetooth waits for the user to type the PIN.
+      const slow = silent()
+      let sent = () => {}
+      slow.send = () => new Promise<void>((resolve) => (sent = resolve))
+      let outcome = 'pending'
+      readNode(slow, 8000).then(() => (outcome = 'read'), (e: Error) => (outcome = e.message))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(outcome).toBe('pending')
+      sent()
+      await vi.advanceTimersByTimeAsync(8100)
+      expect(outcome).toMatch(/did not answer/)
+
+      // A read that finished must not time out later and take the handlers from whoever has the transport next.
+      const fast = connectDemo(0)
+      await vi.waitFor(async () => {
+        const read = readNode(fast, 8000)
+        await vi.advanceTimersByTimeAsync(50)
+        await read
+      })
+      const mine = () => {}
+      fast.onPacket = mine
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(fast.onPacket).toBe(mine)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reads the names and keypair of the connected node, not of another node', async () => {
     const snapshot = await readNode(connectDemo(0))
     const identity = identityOf(snapshot)

@@ -55,6 +55,12 @@ const labels: Labels = {
   },
   device: {
     nodeInfoBroadcastSecs: every('Name and hardware announced'),
+    rebroadcastMode: (v) =>
+      v === Config.Config_DeviceConfig_RebroadcastMode.ALL
+        ? 'Passes on every kind of message'
+        : v === Config.Config_DeviceConfig_RebroadcastMode.CORE_PORTNUMS_ONLY
+          ? 'Passes on core messages only, as routers do'
+          : `Rebroadcast mode ${title(Config.Config_DeviceConfig_RebroadcastMode[v])}`,
     tzdef: (v) => (v === TIMEZONE ? 'Clock on Norwegian time' : `Time zone ${v}`),
     role: (v) => {
       const note = roleNotes[v]

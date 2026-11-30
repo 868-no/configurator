@@ -44,7 +44,7 @@ export function NodeCard({ identity, names, onNames, via, onDisconnect, busy = f
         </button>
       </div>
 
-      {editing ? (
+      {editing && !busy ? (
         <NameForm
           initial={names}
           onCancel={() => setEditing(false)}
@@ -65,7 +65,7 @@ export function NodeCard({ identity, names, onNames, via, onDisconnect, busy = f
             Change name
           </button>
           {renamed && (
-            <button className="link" onClick={() => onNames({ longName: identity.longName, shortName: identity.shortName })}>
+            <button className="link" disabled={busy} onClick={() => onNames({ longName: identity.longName, shortName: identity.shortName })}>
               Keep the current name
             </button>
           )}

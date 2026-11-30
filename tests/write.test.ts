@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Channel, Config } from '@meshtastic/protobufs'
 import { connectDemo, demoLog, demoNode, DEMO_NODE_NUM, DEMO_PRIVATE_KEY, DEMO_PUBLIC_KEY, resetDemo, restartDemo } from '../src/mesh/demo'
+import { heldFor, hold, release, type Carried } from '../src/mesh/carry'
 import { identityOf, sameNode } from '../src/mesh/identity'
 import { CannotWrite, keysToPutBack, planFor, resetStep } from '../src/mesh/plan'
 import { coordinatesOf } from '../src/mesh/place'
@@ -214,6 +215,16 @@ describe('writing to a node', () => {
     expect(review(settings, after).filter((l) => l.changes)).toEqual([])
   })
 
+  it('leaves a router with core traffic only, as the firmware does, and gives it back to a node that stops being one', async () => {
+    const Mode = Config.Config_DeviceConfig_RebroadcastMode
+    const router = await configure(fixed)
+    expect(router.after.config.device?.rebroadcastMode).toBe(Mode.CORE_PORTNUMS_ONLY)
+    expect(review(router.settings, router.after).filter((l) => l.changes)).toEqual([])
+    const carried = await configure(new Set(['move-yes', 'place-person', 'power-battery']))
+    expect(carried.after.config.device?.rebroadcastMode).toBe(Mode.ALL)
+    expect(review(carried.settings, carried.after).filter((l) => l.changes)).toEqual([])
+  })
+
   it('marks every node but a Client as not taking direct messages, and clears the mark on a Client', async () => {
     const unmessagable = (snapshot: { owner?: { isUnmessagable?: boolean } }) => snapshot.owner?.isUnmessagable ?? false
     // A router, then a base node: both marked. The name is not touched by it.
@@ -298,6 +309,67 @@ describe('writing to a node', () => {
     resetDemo({ hasWifi: false })
     const offline = await configure(new Set(['move-no', 'place-tower', 'power-solar', 'internet-no']))
     expect(review(offline.settings, offline.after).filter((l) => l.changes)).toEqual([])
+  })
+
+  it('writes a brand-new node, which takes its number when it is given its first region', async () => {
+    // As it comes from the factory: no region, no keypair, a number that will not last.
+    demoNode.nodeNum = 0x0a0b0c0d
+    demoNode.lora.region = Config.Config_LoRaConfig_RegionCode.UNSET
+    demoNode.security.privateKey = new Uint8Array()
+    demoNode.security.publicKey = new Uint8Array()
+    const transport = connectDemo(0)
+    const before = await readNode(transport)
+    expect(identityOf(before).keys).toBe('public-only') // as the real node reads in this state
+    const settings = settingsFor(fixed)
+    const steps = planFor(before, settings, names)
+    expect(steps.filter((s) => s.renumbers).map((s) => s.label)).toEqual(['Radio'])
+    // The node answers "no response" to the message that moved it, says its new number, and takes the rest there.
+    await writeNode(transport, 0x0a0b0c0d, steps)
+    const after = await readNode(connectDemo(0))
+    expect(after.myInfo.myNodeNum).toBe(DEMO_NODE_NUM)
+    expect(after.config.security?.privateKey).toEqual(DEMO_PRIVATE_KEY)
+    expect(review(settings, after).filter((l) => l.changes)).toEqual([])
+    // A node that has its keypair is not waited for.
+    expect(planFor(after, settings, names).some((s) => s.renumbers)).toBe(false)
+  })
+
+  it('still fails a step that may move the node when the node neither moves nor confirms', async () => {
+    demoNode.lora.region = Config.Config_LoRaConfig_RegionCode.UNSET
+    demoNode.security.privateKey = new Uint8Array()
+    const transport = connectDemo(0)
+    const steps = planFor(await readNode(transport), settingsFor(fixed), names)
+    const send = transport.send.bind(transport)
+    let sent = 0
+    transport.send = (payload) => (++sent === 5 ? Promise.resolve() : send(payload)) // "Radio" is swallowed
+    await expect(writeNode(transport, DEMO_NODE_NUM, steps, undefined, 20, 20)).rejects.toThrow(/did not confirm "Radio"\. Restart the node/)
+  })
+
+  it('reports a message that could not be sent, with the same advice', async () => {
+    const transport = connectDemo(0)
+    const steps = planFor(await readNode(transport), settingsFor(fixed), names)
+    const send = transport.send.bind(transport)
+    let sent = 0
+    transport.send = (payload) => (++sent === 4 ? Promise.reject(new Error('GATT operation failed')) : send(payload))
+    await expect(writeNode(transport, DEMO_NODE_NUM, steps)).rejects.toThrow(/"Position" could not be sent: GATT operation failed\. Restart the node/)
+  })
+
+  it('holds what a reset took for each node separately, and lets go of it only for the node it went back to', () => {
+    const entry = (deviceId: string, nodeNum: number, longName: string): Carried => ({
+      node: { deviceId, nodeNum },
+      names: { longName, shortName: longName.slice(0, 3) },
+      place: { latitude: '', longitude: '' },
+    })
+    let held: Carried[] = []
+    held = hold(held, entry('aa', 1, 'Alpha'))
+    held = hold(held, entry('bb', 2, 'Bravo'))
+    // Alpha comes back with another number: still recognised, and Bravo's is untouched.
+    expect(heldFor(held, { deviceId: 'aa', nodeNum: 99 })?.names.longName).toBe('Alpha')
+    expect(heldFor(held, { deviceId: 'cc', nodeNum: 1 })).toBeUndefined()
+    held = release(held, { deviceId: 'aa', nodeNum: 99 })
+    expect(held.map((c) => c.names.longName)).toEqual(['Bravo'])
+    // Reset again before it was written: the newer entry replaces the older.
+    held = hold(held, entry('bb', 2, 'Bravo two'))
+    expect(held.map((c) => c.names.longName)).toEqual(['Bravo two'])
   })
 
   it('addresses the node by the number it has now: a node ignores what is meant for another', async () => {

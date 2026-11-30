@@ -84,6 +84,8 @@ export class CannotWrite extends Error {}
 export interface WriteStep {
   label: string
   message: Admin.AdminMessage
+  /** The node may take another number once this is applied: wait for it to say so before going on. */
+  renumbers?: true
 }
 
 /** Channel slots on a node (MAX_NUM_CHANNELS in the firmware). */
@@ -138,7 +140,9 @@ export function planFor(snapshot: NodeSnapshot, settings: Settings, names: Names
   if (settings.lora) {
     const now = need(snapshot.config.lora, 'radio settings')
     const value = create(Config.Config_LoRaConfigSchema, { ...now, ...settings.lora })
-    steps.push(config('Radio', { case: 'lora', value }))
+    // A node with no region yet has no keypair either. Its first region makes one, and its number follows from it.
+    const keyless = now.region === Config.Config_LoRaConfig_RegionCode.UNSET && snapshot.config.security?.privateKey.length !== 32
+    steps.push({ ...config('Radio', { case: 'lora', value }), ...(keyless ? { renumbers: true as const } : {}) })
     if (value.region !== now.region && !value.ignoreMqtt) steps.push(config('Radio, after the region change', { case: 'lora', value }))
   }
   if (settings.telemetry) {

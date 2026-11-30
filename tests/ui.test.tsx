@@ -100,6 +100,7 @@ it('opens on the summary when every question is already answered', async () => {
   expect(html).toContain('What will be set')
   expect(html).toContain('Fixed position')
   expect(html).toContain('Role Client base')
+  expect(html).toContain('Passes on every kind of message')
   expect(html).toContain('<li class="changes">Does not take direct messages</li>')
   expect(html).toContain('add your personal node as a favourite')
   expect(html).toContain('Modem preset Narrow fast')

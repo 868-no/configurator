@@ -197,6 +197,7 @@ function apply(node: DemoState, message: Admin.AdminMessage): Mesh.Routing_Error
         // messages (installRoleDefaults). Nothing clears the mark, and sections sent later win.
         if (section.value.role !== node.device.role && section.value.role === Config.Config_DeviceConfig_Role.ROUTER) {
           node.owner = create(Mesh.UserSchema, { ...node.owner, isUnmessagable: true })
+          section.value.rebroadcastMode = Config.Config_DeviceConfig_RebroadcastMode.CORE_PORTNUMS_ONLY
           node.position = create(Config.Config_PositionConfigSchema, { ...node.position, positionBroadcastSecs: ROUTER_INTERVAL })
           node.telemetry = create(ModuleConfig.ModuleConfig_TelemetryConfigSchema, { ...node.telemetry, deviceUpdateInterval: ROUTER_INTERVAL })
         }
@@ -206,6 +207,12 @@ function apply(node: DemoState, message: Admin.AdminMessage): Mesh.Routing_Error
       else if (section.case === 'security') node.security = section.value
       else if (section.case === 'lora') {
         const regionChanged = section.value.region !== node.lora.region
+        // A node without a keypair makes one with its first region, and takes the number that goes with it at once.
+        if (node.lora.region === Config.Config_LoRaConfig_RegionCode.UNSET && regionChanged && node.security.privateKey.length !== 32) {
+          node.security = create(Config.Config_SecurityConfigSchema, { ...node.security, publicKey: DEMO_PUBLIC_KEY, privateKey: DEMO_PRIVATE_KEY })
+          node.owner = create(Mesh.UserSchema, { ...node.owner, publicKey: DEMO_PUBLIC_KEY })
+          node.nodeNum = DEMO_NODE_NUM
+        }
         // Power 0 means the region's limit, and the firmware writes that figure back (RadioInterface.cpp).
         const txPower = section.value.txPower === 0 ? POWER_LIMIT_868 : section.value.txPower
         node.lora = create(Config.Config_LoRaConfigSchema, { ...section.value, txPower, ignoreMqtt: regionChanged || section.value.ignoreMqtt })
@@ -257,6 +264,7 @@ export function connectDemo(packetDelayMs = 60): Transport {
         : ''
     demoLog.push(kind + section)
     const node = running ?? demoNode
+    const addressed = node.nodeNum
     if (node.security.isManaged) return // ignored without a word
     if (packet.to !== node.nodeNum) return // not for this node: it would go out on the mesh instead
 
@@ -275,7 +283,12 @@ export function connectDemo(packetDelayMs = 60): Transport {
       const every = demoNode.telemetry.deviceUpdateInterval
       if (every !== 0 && every < least) demoNode.telemetry.deviceUpdateInterval = least
     } else error = apply(node, message)
+    // The number may just have moved: the answer comes from the new one, followed by a new my_info (firmware 2.8.1).
     const { nodeNum } = node
+    // (At a commit the number changes with the restart, after the answer has gone out.)
+    const moved = kind !== 'commitEditSettings' && nodeNum !== addressed
+    // Seen on real hardware: the message that moved the number is itself answered "no response".
+    if (moved) error = Mesh.Routing_Error.NO_RESPONSE
 
     await pause()
     if (packet.payloadVariant.value.wantResponse) {
@@ -283,11 +296,15 @@ export function connectDemo(packetDelayMs = 60): Transport {
       deliver({
         case: 'packet',
         value: {
-          from: nodeNum,
-          to: nodeNum,
+          from: moved ? nodeNum : addressed,
+          to: moved ? nodeNum : addressed,
           payloadVariant: { case: 'decoded', value: { portnum: Portnums.PortNum.ROUTING_APP, requestId: packet.id, payload: routing } },
         },
       })
+    }
+    if (moved) {
+      await pause()
+      deliver({ case: 'myInfo', value: { myNodeNum: nodeNum, pioEnv: 'heltec-v3', deviceId: DEMO_DEVICE_ID } })
     }
     if (kind === 'commitEditSettings' || kind === 'factoryResetConfig') {
       // The node restarts, and the link goes with it.

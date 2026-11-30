@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { connectBluetooth } from '../mesh/bluetooth'
+import { heldFor, hold, release, type Carried } from '../mesh/carry'
 import { connectDemo } from '../mesh/demo'
-import { identityOf, sameNode, type Identity } from '../mesh/identity'
+import { identityOf, type Identity } from '../mesh/identity'
 import type { Names } from '../mesh/names'
 import { coordinatesOf, noPlace, placeOf, type Place } from '../mesh/place'
 import { keepAlive, readNode, type NodeSnapshot } from '../mesh/readNode'
@@ -40,10 +41,8 @@ export function App() {
   const [place, setPlace] = useState<Place>(noPlace)
   // Asked for in the summary: reset the node to factory settings before setting it up. Off for every node connected.
   const [resetFirst, setResetFirst] = useState(false)
-  // What a factory reset takes from a node, to put back when the same node is connected again:
-  // its names, its position and its keypair. Held in memory only, never stored.
-  // The node is recognised by its hardware id where it reports one: its number changes with its keypair.
-  const carried = useRef<{ node: Pick<Identity, 'nodeNum' | 'deviceId'>; names: Names; place: Place; keys?: KeyPair }>(undefined)
+  // What factory resets took from nodes that have not been connected again yet (mesh/carry.ts).
+  const carried = useRef<Carried[]>([])
   // The keypair to write back: set when a node comes back from a reset with another one.
   const [keys, setKeys] = useState<KeyPair>()
   const transportRef = useRef<Transport>(undefined)
@@ -59,7 +58,7 @@ export function App() {
   useEffect(() => () => void drop(), [])
 
   const connect = async (open: () => Promise<Transport> | Transport) => {
-    setLink({ phase: 'connecting', step: 'Waiting for you to pick a device' })
+    setLink({ phase: 'connecting', step: 'Pick the node in the list the browser shows, then wait while it connects' })
     try {
       const transport = await open()
       transportRef.current = transport
@@ -73,7 +72,7 @@ export function App() {
       const identity = identityOf(snapshot)
       // Names always come from the node just read, never from the one before.
       // The same node back from a factory reset gets what it had; any other node starts from what it reports.
-      const kept = carried.current && sameNode(carried.current.node, identity) ? carried.current : undefined
+      const kept = heldFor(carried.current, identity)
       setNames(kept?.names ?? { longName: identity.longName, shortName: identity.shortName })
       setPlace(kept?.place ?? noPlace)
       setKeys(keysToPutBack(snapshot, kept?.keys))
@@ -94,14 +93,15 @@ export function App() {
     try {
       if (resetFirst) {
         const { nodeNum, deviceId, publicKey, privateKey } = ready.identity
-        const position = coordinatesOf(place) ?? ready.snapshot.position
-        carried.current = {
+        // Coordinates typed for a node that is not set up to stay put would not have been written, so they do not count.
+        const position = (settings.position?.fixedPosition ? coordinatesOf(place) : undefined) ?? ready.snapshot.position
+        carried.current = hold(carried.current, {
           node: { nodeNum, deviceId },
           names,
           place: position ? placeOf(position) : noPlace,
           // A keypair still waiting to be put back from an earlier reset is the one to keep, not the node's present one.
           keys: keys ?? (publicKey && privateKey ? { publicKey, privateKey } : undefined),
-        }
+        })
         const reset = resetStep()
         setLink({ ...ready, writing: { done: 0, total: 1, label: reset.label } })
         await writeNode(transport, nodeNum, [reset])
@@ -120,7 +120,7 @@ export function App() {
         if (current()) setLink({ ...ready, writing: { done, total: steps.length, label } })
       })
       // What was held for this node is on it now. What is held for another node stays.
-      if (carried.current && sameNode(carried.current.node, ready.identity)) carried.current = undefined
+      carried.current = release(carried.current, ready.identity)
       if (!current()) return
       await drop()
       setLink({

@@ -136,6 +136,8 @@ export const groups: Group[] = [
 
 const HOUR = 3600
 const Role = Config.Config_DeviceConfig_Role
+/** What a node passes on. A router is left with core traffic only by the firmware; nothing puts that back for another role. */
+const Rebroadcast = Config.Config_DeviceConfig_RebroadcastMode
 /** How many times a message from an ordinary node may be passed on. */
 const HOPS = 3
 /** How often a node that reports its status does so. */
@@ -290,7 +292,7 @@ export const patches: Patch[] = [
     name: 'On me',
     description: 'In a pocket or a bag. Relays for others when no better-placed node has.',
     graphic: 'person',
-    settings: { device: { role: Role.CLIENT }, lora: { hopLimit: HOPS } },
+    settings: { device: { role: Role.CLIENT, rebroadcastMode: Rebroadcast.ALL }, lora: { hopLimit: HOPS } },
     when: 'move-yes',
   },
   {
@@ -299,7 +301,7 @@ export const patches: Patch[] = [
     name: 'In or on a building, or other structure',
     description: 'In a window, on a wall, a roof or a mast. Gives your own nodes a strong link to the mesh.',
     graphic: 'building',
-    settings: { device: { role: Role.CLIENT_BASE }, lora: { hopLimit: HOPS } },
+    settings: { device: { role: Role.CLIENT_BASE, rebroadcastMode: Rebroadcast.ALL }, lora: { hopLimit: HOPS } },
     when: 'move-no',
     note: favouriteYours,
   },
@@ -309,7 +311,7 @@ export const patches: Patch[] = [
     name: 'On a vehicle',
     description: 'Mounted on a car or a boat. Gives the node you carry a strong link to the mesh.',
     graphic: 'vehicle',
-    settings: { device: { role: Role.CLIENT_BASE }, lora: { hopLimit: HOPS } },
+    settings: { device: { role: Role.CLIENT_BASE, rebroadcastMode: Rebroadcast.ALL }, lora: { hopLimit: HOPS } },
     when: 'move-yes',
     note: favouriteYours,
   },
@@ -320,7 +322,8 @@ export const patches: Patch[] = [
     description: 'A site with a wide view. Always relays, so agree it with local users first. Reports its status twice a day.',
     graphic: 'tower',
     // A router's own messages need one hop: it is heard widely as it is.
-    settings: { device: { role: Role.ROUTER }, lora: { hopLimit: 1 } },
+    // The firmware gives a router this rebroadcast mode itself when the role is set; asking for another would not stick.
+    settings: { device: { role: Role.ROUTER, rebroadcastMode: Rebroadcast.CORE_PORTNUMS_ONLY }, lora: { hopLimit: 1 } },
     when: 'move-no',
     note: 'Afterwards, consider adding neighbouring routers as favourites on this node, so hops between them cost nothing.',
   },

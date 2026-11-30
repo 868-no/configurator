@@ -147,6 +147,9 @@ code { font: 0.875rem ui-monospace, monospace; overflow-wrap: anywhere; }
 .progress .label { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .progress .here .label { color: var(--text); font-weight: 600; }
 h2.ask { font-size: 1.25rem; text-transform: none; letter-spacing: 0; color: var(--text); }
+
+/* Focused by script when the step changes, not by the keyboard: no ring. */
+h2.ask:focus { outline: none; }
 .help { max-width: none; margin: -0.25rem 0 1.25rem; color: var(--muted); }
 .steps-nav { margin-top: 1.5rem; }
 .steps-nav:empty { display: none; }

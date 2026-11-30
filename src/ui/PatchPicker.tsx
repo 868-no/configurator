@@ -1,5 +1,5 @@
 import { Config } from '@meshtastic/protobufs'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import type { Identity } from '../mesh/identity'
 import type { Names } from '../mesh/names'
 import { coordinatesOf, formatCoordinates, validatePlace, type Place } from '../mesh/place'
@@ -66,6 +66,17 @@ export function PatchPicker(props: Props) {
     onSelect(choose(props.selected, patch))
     setWanted(patch.group)
   }
+  // A node that stays put is asked where it is mounted on the step that says so (Group.coordinates).
+  const fixed = compose(selected).position?.fixedPosition === true
+  const asksPlace = current.group?.coordinates === true && fixed
+  // The question changes under the user's hands: move focus to it, so it is read out and the keyboard starts there.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const shown = useRef(current.id)
+  useEffect(() => {
+    if (shown.current === current.id) return
+    shown.current = current.id
+    heading.current?.focus()
+  }, [current.id])
   const offered = current.group ? options(current.group, selected) : []
   // The steps of the question's slider, if it has one: together they are one answer.
   const scale = current.group?.slider ? offered.filter((p) => p.slide) : []
@@ -82,7 +93,7 @@ export function PatchPicker(props: Props) {
       <ProgressChain steps={all} current={current} locked={writing !== undefined} onGo={setWanted} />
       {current.group ? (
         <>
-          <h2 id="step-heading" className="ask">
+          <h2 id="step-heading" className="ask" tabIndex={-1} ref={heading}>
             {current.group.question}
           </h2>
           {current.group.help && <p className="help">{current.group.help}</p>}
@@ -121,7 +132,8 @@ export function PatchPicker(props: Props) {
               const chosen = selected.has(patch.id)
               return (
                 <li key={patch.id} className={chosen ? 'chosen' : undefined}>
-                  <button aria-pressed={chosen} onClick={() => pick(patch)}>
+                  {/* With more to fill in on this step, an answer does not move on by itself: Next does. */}
+                  <button aria-pressed={chosen} onClick={() => (asksPlace && !chosen ? stay(patch) : pick(patch))}>
                     <Graphic name={patch.graphic} />
                     <span className="text">
                       <strong>{patch.name}</strong>
@@ -132,12 +144,10 @@ export function PatchPicker(props: Props) {
               )
             })}
           </ul>
-          {current.group.coordinates && compose(selected).position?.fixedPosition === true && (
-            <PlaceFields snapshot={props.snapshot} place={props.place} onPlace={props.onPlace} />
-          )}
+          {asksPlace && <PlaceFields snapshot={props.snapshot} place={props.place} onPlace={props.onPlace} />}
         </>
       ) : (
-        <Summary {...props} selected={selected} />
+        <Summary {...props} selected={selected} heading={heading} />
       )}
       <div className="actions steps-nav">
         {index > 0 && (
@@ -240,7 +250,7 @@ function ProgressChain({ steps, current, locked, onGo }: { steps: Step[]; curren
   )
 }
 
-function Summary({ identity, snapshot, names, place, keys, resetFirst, onResetFirst, selected, onWrite, writing }: Props) {
+function Summary({ identity, snapshot, names, place, keys, resetFirst, onResetFirst, selected, onWrite, writing, heading }: Props & { heading: RefObject<HTMLHeadingElement | null> }) {
   const base = baseFor(identity.firmware)
   const settings = compose(selected, base)
   const lines = review(settings, snapshot)
@@ -273,7 +283,7 @@ function Summary({ identity, snapshot, names, place, keys, resetFirst, onResetFi
 
   return (
     <>
-      <h2 id="step-heading" className="ask">
+      <h2 id="step-heading" className="ask" tabIndex={-1} ref={heading}>
         {changes === 0 ? 'This node is set up' : 'What will be set'}
       </h2>
       <p className="count">
@@ -366,7 +376,8 @@ function Summary({ identity, snapshot, names, place, keys, resetFirst, onResetFi
         </p>
       </div>
       <p className="hint">
-        Writing restarts the node. Its keys stay as they are{renamed ? '' : ', and so does its name'}. Your answers are remembered in
+        Writing restarts the node. {back ? 'Its keys are put back as they were before the reset' : 'Its keys stay as they are'}
+        {renamed ? '' : ', and so does its name'}. Your answers are remembered in
         this browser for the next node; names and positions are not.
       </p>
     </>

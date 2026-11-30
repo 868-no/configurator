@@ -83,6 +83,8 @@ test('goes back through the progress graphic, and a changed answer drops what no
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', '1.5 km')
   await pick(page, /^No/)
   await expect(question(page)).toHaveText('How is it powered?')
+  // The new question has the focus, so it is read out and the keyboard starts from it.
+  await expect(question(page)).toBeFocused()
   await page.getByRole('button', { name: 'Next' }).click()
   await expect(page.getByText('Position not shared on the primary channel')).toBeVisible()
   await expect(page.getByText('Internet gateway (MQTT) off')).toBeVisible()

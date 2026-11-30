@@ -25,6 +25,9 @@ export interface NodeSnapshot {
 export const channelsWith = (snapshot: Pick<NodeSnapshot, 'channels'>, role: Channel.Channel_Role): Channel.ChannelSettings[] =>
   snapshot.channels.filter((c) => c.role === role && c.settings).sort((a, b) => a.index - b.index).map((c) => c.settings!)
 
+/** How long sending the first request may take, typing a pairing PIN included. */
+const PAIRING_MS = 90_000
+
 const toRadio = (payloadVariant: Mesh.ToRadio['payloadVariant']) =>
   toBinary(Mesh.ToRadioSchema, create(Mesh.ToRadioSchema, { payloadVariant }))
 
@@ -46,12 +49,15 @@ export function readNode(transport: Transport, quietMs = 8000): Promise<NodeSnap
     let received = 0
 
     let timer: ReturnType<typeof setTimeout>
+    let finished = false
     const finish = (fn: () => void) => {
+      finished = true
       clearTimeout(timer)
       transport.onPacket = () => {}
       fn()
     }
-    const arm = () => {
+    const arm = (ms = quietMs) => {
+      if (finished) return // the read is over: the transport belongs to someone else now
       clearTimeout(timer)
       timer = setTimeout(
         () =>
@@ -64,7 +70,7 @@ export function readNode(transport: Transport, quietMs = 8000): Promise<NodeSnap
               ),
             ),
           ),
-        quietMs,
+        ms,
       )
     }
 
@@ -118,8 +124,13 @@ export function readNode(transport: Transport, quietMs = 8000): Promise<NodeSnap
       }
     }
 
-    arm()
-    transport.send(toRadio({ case: 'wantConfigId', value: nonce })).catch((e: unknown) => finish(() => reject(e instanceof Error ? e : new Error(String(e)))))
+    // The request itself can take long: over Bluetooth the first write is when the system asks for the PIN.
+    // So the quiet timer starts once it is sent, with a far longer one standing guard until then.
+    arm(PAIRING_MS)
+    transport.send(toRadio({ case: 'wantConfigId', value: nonce })).then(
+      () => arm(),
+      (e: unknown) => finish(() => reject(e instanceof Error ? e : new Error(String(e)))),
+    )
   })
 }
 
