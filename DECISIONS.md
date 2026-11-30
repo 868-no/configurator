@@ -128,8 +128,9 @@ Each of these is a choice Jim has not confirmed.
   telemetry interval to at least 12 hours when it starts, so a shorter one
   does not stick (found on real hardware). A solar router gets 12 hours too.
   **Jim:** that minimum is decided upstream by the Meshtastic developers.
-- **Jim:** A fixed node is asked for its coordinates. **Claude:** in the
-  summary, as decimal degrees; empty keeps the position the node has. They
+- **Jim:** A fixed node is asked for its coordinates, with the question about
+  sharing its position. **Claude:** as decimal degrees; empty keeps the
+  position the node has. They
   are sent with `set_fixed_position`, never stored in the browser, and never
   part of a patch.
 - **Jim:** Not set, but pointed out: an online node without a network

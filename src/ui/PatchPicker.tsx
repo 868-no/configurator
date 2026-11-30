@@ -132,6 +132,9 @@ export function PatchPicker(props: Props) {
               )
             })}
           </ul>
+          {current.group.coordinates && compose(selected).position?.fixedPosition === true && (
+            <PlaceFields snapshot={props.snapshot} place={props.place} onPlace={props.onPlace} />
+          )}
         </>
       ) : (
         <Summary {...props} selected={selected} />
@@ -157,6 +160,42 @@ export function PatchPicker(props: Props) {
         )}
       </div>
     </section>
+  )
+}
+
+/** Where a node that stays put is mounted: two fields, empty to keep the position it has. */
+function PlaceFields({ snapshot, place, onPlace }: Pick<Props, 'snapshot' | 'place' | 'onPlace'>) {
+  const problems = validatePlace(place)
+  return (
+    <fieldset className="place">
+      <legend>Where it is mounted</legend>
+      <p>
+        {snapshot.position
+          ? `The node has a position: ${formatCoordinates(snapshot.position)}. Leave the fields empty to keep it, or enter a new one.`
+          : 'This node has no position yet, so it has nothing to report. Enter where it is mounted, in decimal degrees.'}
+      </p>
+      {(['latitude', 'longitude'] as const).map((field) => (
+        <label key={field}>
+          <span>{field === 'latitude' ? 'Latitude' : 'Longitude'}</span>
+          <input
+            value={place[field]}
+            onChange={(e) => onPlace({ ...place, [field]: e.target.value })}
+            inputMode="decimal"
+            placeholder={field === 'latitude' ? '59.9139' : '10.7522'}
+            aria-invalid={problems[field] !== undefined}
+            aria-describedby={`${field}-help`}
+            autoComplete="off"
+          />
+          <small id={`${field}-help`} className={problems[field] ? 'problem' : undefined}>
+            {problems[field] ?? (field === 'latitude' ? 'North is positive.' : 'East is positive.')}
+          </small>
+        </label>
+      ))}
+      <p className="hint">
+        The node keeps the exact position. Others see it only as roughly as it is shared, and never when it is not
+        shared.
+      </p>
+    </fieldset>
   )
 }
 
@@ -201,7 +240,7 @@ function ProgressChain({ steps, current, locked, onGo }: { steps: Step[]; curren
   )
 }
 
-function Summary({ identity, snapshot, names, place, onPlace, keys, resetFirst, onResetFirst, selected, onWrite, writing }: Props) {
+function Summary({ identity, snapshot, names, place, keys, resetFirst, onResetFirst, selected, onWrite, writing }: Props) {
   const base = baseFor(identity.firmware)
   const settings = compose(selected, base)
   const lines = review(settings, snapshot)
@@ -222,7 +261,7 @@ function Summary({ identity, snapshot, names, place, onPlace, keys, resetFirst, 
   // Reasons the node cannot be written to at all, found before the user tries.
   let blocked: string | undefined
   if (!base) blocked = 'This node did not report its firmware version, so the right radio settings for it are not known.'
-  else if (Object.keys(placeProblems).length > 0) blocked = 'Correct the position above, or empty both fields to leave it as it is.'
+  else if (Object.keys(placeProblems).length > 0) blocked = 'The position entered under Sharing is not valid. Correct it there, or empty both fields to leave it as it is.'
   else {
     try {
       planFor(snapshot, settings, names, typed, keys)
@@ -255,37 +294,10 @@ function Summary({ identity, snapshot, names, place, onPlace, keys, resetFirst, 
           </li>
         ))}
       </ul>
-      {fixed && (
-        <fieldset className="place">
-          <legend>Where it is mounted</legend>
-          <p>
-            {snapshot.position
-              ? `The node has a position: ${formatCoordinates(snapshot.position)}. Leave the fields empty to keep it, or enter a new one.`
-              : 'This node has no position yet, so it has nothing to report. Enter where it is mounted, in decimal degrees.'}
-          </p>
-          {(['latitude', 'longitude'] as const).map((field) => (
-            <label key={field}>
-              <span>{field === 'latitude' ? 'Latitude' : 'Longitude'}</span>
-              <input
-                value={place[field]}
-                onChange={(e) => onPlace({ ...place, [field]: e.target.value })}
-                inputMode="decimal"
-                placeholder={field === 'latitude' ? '59.9139' : '10.7522'}
-                aria-invalid={placeProblems[field] !== undefined}
-                aria-describedby={`${field}-help`}
-                autoComplete="off"
-                disabled={writing !== undefined}
-              />
-              <small id={`${field}-help`} className={placeProblems[field] ? 'problem' : undefined}>
-                {placeProblems[field] ?? (field === 'latitude' ? 'North is positive.' : 'East is positive.')}
-              </small>
-            </label>
-          ))}
-          <p className="hint">
-            The node keeps the exact position. Others see it only as roughly as it is shared, and never when it is not
-            shared.
-          </p>
-        </fieldset>
+      {fixed && !snapshot.position && !typed && (
+        <p className="notice info">
+          This node has no position, so it has nothing to report. Enter where it is mounted under Sharing.
+        </p>
       )}
       {noNetwork && fixed && (
         <p className="notice info">

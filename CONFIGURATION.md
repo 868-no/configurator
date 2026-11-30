@@ -68,7 +68,7 @@ Disable GPS and smart position.
 
 Set nodeinfo a position broadcast intervals to 12 hours.
 
-Prompt for the coordinates of where it is mounted, and set them as its fixed position. Leaving them empty keeps the position the node has.
+Prompt for the coordinates of where it is mounted, and set them as its fixed position. Leaving them empty keeps the position the node has. The fields are shown with the question about sharing the position.
 
 
 ## Question: Where is the node located?

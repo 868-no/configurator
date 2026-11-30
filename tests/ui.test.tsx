@@ -123,11 +123,20 @@ it('sets the radio by hand on firmware older than 2.8, and says so on every step
   expect(html).toContain('Primary channel named NarrowFast')
 })
 
-it('asks where a fixed node is mounted, and keeps the position it has when the fields are left empty', async () => {
+it('asks where a fixed node is mounted, with the question about sharing its position', async () => {
   const who = await node()
+  const asked = picker(who, ['move-no', 'place-building'])
+  expect(asked).toContain('Do you want to share its approximate position with other users?')
+  expect(asked).toContain('Where it is mounted')
+  expect(asked).toContain('The node has a position: 59.98000, 10.67000. Leave the fields empty to keep it')
+  expect(picker(who, ['move-no', 'place-building'], who.identity, { latitude: '95', longitude: '' })).toContain('Enter a latitude in decimal degrees')
+  // A node that moves finds its own position, and no other question has the fields.
+  expect(picker(who, ['move-yes', 'place-person'])).not.toContain('Where it is mounted')
+  expect(picker(who, ['move-no'])).not.toContain('Where it is mounted')
+
+  // In the summary: left empty, the position it has is kept.
   const kept = picker(who, done)
-  expect(kept).toContain('Where it is mounted')
-  expect(kept).toContain('The node has a position: 59.98000, 10.67000. Leave the fields empty to keep it')
+  expect(kept).not.toContain('Where it is mounted')
   expect(kept).not.toMatch(/<li class="changes">Position -?\d/)
 
   const moved = picker(who, done, who.identity, { latitude: '60,3913', longitude: '5.3221' })
@@ -137,17 +146,15 @@ it('asks where a fixed node is mounted, and keeps the position it has when the f
   // The same coordinates are not a change; half an answer or nonsense stops the write.
   expect(picker(who, done, who.identity, { latitude: '59.98', longitude: '10.67' })).not.toMatch(/<li class="changes">Position -?\d/)
   const wrong = picker(who, done, who.identity, { latitude: '95', longitude: '' })
-  expect(wrong).toContain('Enter a latitude in decimal degrees')
-  expect(wrong).toContain('Enter a longitude in decimal degrees')
-  expect(wrong).toContain('Correct the position above')
+  expect(wrong).toContain('The position entered under Sharing is not valid')
   expect(wrong).toContain('<button class="primary" disabled')
 
   resetDemo({ located: false })
   const lost = await node()
   resetDemo()
-  expect(picker(lost, done)).toContain('This node has no position yet, so it has nothing to report. Enter where it is mounted')
-  // A node that moves finds its own position.
-  expect(picker(who, ['move-yes', 'place-person', 'share-no', 'power-battery'])).not.toContain('Where it is mounted')
+  expect(picker(lost, ['move-no', 'place-building'])).toContain('This node has no position yet, so it has nothing to report. Enter where it is mounted')
+  expect(picker(lost, done)).toContain('This node has no position, so it has nothing to report. Enter where it is mounted under Sharing.')
+  expect(picker(lost, done, lost.identity, { latitude: '60.39', longitude: '5.32' })).not.toContain('has nothing to report')
 })
 
 it('points out what it leaves alone but the user should know: no network, transmit off, a fixed Bluetooth PIN', async () => {

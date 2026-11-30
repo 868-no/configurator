@@ -68,6 +68,8 @@ export interface Group {
   needs?: { hardware: keyof Hardware; otherwise: Patch['id'] }
   /** Shown under the question: what the choice is about. */
   help?: string
+  /** A node that stays put is also asked here where it is mounted (mesh/place.ts). */
+  coordinates?: true
   /**
    * The answers that carry a `slide` label are steps of one scale, offered as
    * a single answer with a slider. This is how that answer is presented.
@@ -110,6 +112,7 @@ export const groups: Group[] = [
     id: 'share',
     question: 'Do you want to share its approximate position with other users?',
     short: 'Sharing',
+    coordinates: true,
     help: 'Sharing makes it easier to find users in your area, and helps with diagnosing the network. We understand that some have privacy concerns about it, so it is up to you.',
     slider: {
       name: 'Yes',
