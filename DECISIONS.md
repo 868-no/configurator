@@ -67,9 +67,9 @@ Last updated 2026-11-30.
 - **Where is it located?** On me (moving only): Client, takes direct
   messages. On a vehicle (moving only) and in or on a building or other
   structure (fixed only): Client Base, unmessagable, with a note about
-  favourites. On a mountain top (fixed only): Router, unmessagable, hop limit
-  1, status reports every 12 hours, with a note about favourites. Everyone
-  but a router has hop limit 3.
+  favourites. On a mountain top (fixed only): Router, unmessagable, status
+  reports every 12 hours, with a note about favourites. Every node has hop
+  limit 3.
 - **Share its approximate position?** Yes: shared on the primary channel to
   within 5.8 km, 2.9 km, 1.5 km (where the slider starts) or 700 m. No: not
   shared. Either way not shared on the secondary channels.
@@ -120,6 +120,7 @@ Each of these is a choice Jim has not confirmed.
   minutes. Solar nodes stay at 3 hours.
 - **Jim:** Hop limit 1 for routers, 3 for everyone else. **Claude:** carried
   by the answers about where the node is, next to the role.
+- **Jim:** Hop limit 3 for routers too, up from 1.
 - **Jim:** Transmit power and the duty cycle override are set to their
   defaults for every node, and the time zone to Norway's. **Claude:** power 0
   asks for the most the region allows, and the firmware writes the figure

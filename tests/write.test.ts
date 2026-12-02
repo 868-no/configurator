@@ -111,9 +111,9 @@ describe('writing to a node', () => {
     }
   })
 
-  it('sets a router to one hop and everyone else to three, with power and airtime at the firmware defaults', async () => {
+  it('sets a router to three hops like everyone else, with power and airtime at the firmware defaults', async () => {
     const router = await configure(fixed)
-    expect(router.after.config.lora).toMatchObject({ hopLimit: 1, overrideDutyCycle: false })
+    expect(router.after.config.lora).toMatchObject({ hopLimit: 3, overrideDutyCycle: false })
     expect(router.after.config.device?.tzdef).toBe('CET-1CEST,M3.5.0,M10.5.0/3')
     // The node answers a power of 0 with the region's limit: that is the setting asked for, not a difference.
     expect(router.after.config.lora?.txPower).toBe(27)

@@ -119,7 +119,7 @@ Only avaiable when "Does it move: No".
 
 Set role to ROUTER.
 
-Set hop limit to 1.
+Set hop limit to 3.
 
 Rebroadcast mode: core port numbers only (the firmware sets this itself for a router).
 

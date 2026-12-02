@@ -138,7 +138,7 @@ const HOUR = 3600
 const Role = Config.Config_DeviceConfig_Role
 /** What a node passes on. A router is left with core traffic only by the firmware; nothing puts that back for another role. */
 const Rebroadcast = Config.Config_DeviceConfig_RebroadcastMode
-/** How many times a message from an ordinary node may be passed on. */
+/** How many times a node's message may be passed on. */
 const HOPS = 3
 /** How often a node that reports its status does so. */
 const STATUS_EVERY = 3 * HOUR
@@ -321,9 +321,8 @@ export const patches: Patch[] = [
     name: 'On a mountain top',
     description: 'A site with a wide view. Always relays, so agree it with local users first. Reports its status twice a day.',
     graphic: 'tower',
-    // A router's own messages need one hop: it is heard widely as it is.
     // The firmware gives a router this rebroadcast mode itself when the role is set; asking for another would not stick.
-    settings: { device: { role: Role.ROUTER, rebroadcastMode: Rebroadcast.CORE_PORTNUMS_ONLY }, lora: { hopLimit: 1 } },
+    settings: { device: { role: Role.ROUTER, rebroadcastMode: Rebroadcast.CORE_PORTNUMS_ONLY }, lora: { hopLimit: HOPS } },
     when: 'move-no',
     note: 'Afterwards, consider adding neighbouring routers as favourites on this node, so hops between them cost nothing.',
   },

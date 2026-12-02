@@ -212,9 +212,9 @@ suite('patches', () => {
     })
     const roles = ['place-person', 'place-building', 'place-vehicle', 'place-tower'].map((id) => byId(id).settings.device?.role)
     expect(roles).toEqual([0, 12, 12, 2]) // CLIENT, CLIENT_BASE, CLIENT_BASE, ROUTER
-    // A router's own messages are passed on once, everyone else's three times.
+    // Every node's messages are passed on three times, a router's too.
     const hops = ['place-person', 'place-building', 'place-vehicle', 'place-tower'].map((id) => byId(id).settings.lora?.hopLimit)
-    expect(hops).toEqual([3, 3, 3, 1])
+    expect(hops).toEqual([3, 3, 3, 3])
     expect(byId('place-person').note).toBeUndefined()
     expect(byId('place-building').note).toBe(byId('place-vehicle').note)
     expect(byId('place-tower').note).toContain('neighbouring routers')
@@ -295,7 +295,7 @@ suite('patches', () => {
     expect(compose(answer('move-no', 'place-tower', 'power-mains')).telemetry).toMatchObject({ environmentMeasurementEnabled: false })
     expect(compose(answer('move-no', 'place-building', 'power-mains')).telemetry).toMatchObject({ deviceTelemetryEnabled: false })
     expect(describe(compose(answer('move-no', 'place-tower', 'power-mains'), base))).toEqual(
-      expect.arrayContaining(['Battery voltage and uptime every 12 hours', 'Its messages are passed on up to 1 time', 'Clock on Norwegian time', 'Keeps to the legal limit on airtime', 'Transmit power: the most the region allows']),
+      expect.arrayContaining(['Battery voltage and uptime every 12 hours', 'Its messages are passed on up to 3 times', 'Clock on Norwegian time', 'Keeps to the legal limit on airtime', 'Transmit power: the most the region allows']),
     )
     expect(describe(compose(answer('move-yes', 'place-person')))).toEqual(
       expect.arrayContaining(['Name and hardware announced every 6 hours', 'Position at most every 15 minutes', 'Its messages are passed on up to 3 times']),
